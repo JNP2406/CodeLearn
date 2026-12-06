@@ -250,33 +250,19 @@ class CaseStudyActivity : AppCompatActivity() {
     }
 
     private fun openCertificate(certificate: StudentCertificateResponse) {
-
         val pdfUrl = certificate.pdf_url
 
         if (pdfUrl.isNullOrBlank()) {
-
             Toast.makeText(this, "Certificate PDF not found", Toast.LENGTH_SHORT).show()
-
             return
         }
 
-        val finalUrl = if (pdfUrl.startsWith("http")) {
-
-            pdfUrl
-
-        } else {
-
-            "${ApiClient.BASE_URL}$pdfUrl"
-        }
+        val finalUrl = ApiClient.resolveUrl(pdfUrl)
 
         try {
-
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(finalUrl))
-
             startActivity(intent)
-
         } catch (e: Exception) {
-
             Toast.makeText(this, "Cannot open certificate", Toast.LENGTH_SHORT).show()
         }
     }

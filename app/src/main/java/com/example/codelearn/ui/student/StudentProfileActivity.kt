@@ -324,11 +324,7 @@ class StudentProfileActivity : AppCompatActivity() {
     }
 
     private fun buildUrl(path: String): String {
-        if (path.startsWith("http://") || path.startsWith("https://")) {
-            return path
-        }
-
-        return "${ApiClient.BASE_URL}$path"
+        return ApiClient.resolveUrl(path)
     }
 
     private fun signOut() {

@@ -13,18 +13,12 @@ object AvatarHelper {
 
         if (imagePath.isNullOrBlank()) {
             showInitial(imageView, initialView)
-
             return
         }
 
-        val imageUrl = if (imagePath.startsWith("http")) {
-            imagePath
-        } else {
-            "${ApiClient.BASE_URL}$imagePath"
-        }
+        val imageUrl = ApiClient.resolveUrl(imagePath)
 
         imageView.visibility = View.VISIBLE
-
         initialView.visibility = View.GONE
 
         imageView.load(imageUrl) {
@@ -38,7 +32,6 @@ object AvatarHelper {
 
     private fun showInitial(imageView: ImageView, initialView: TextView) {
         imageView.visibility = View.GONE
-
         initialView.visibility = View.VISIBLE
     }
 
