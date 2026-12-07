@@ -998,3 +998,4 @@ router.get("/mentor/calendar", authMiddleware, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.syncMentoringStatuses = syncMentoringStatuses;
