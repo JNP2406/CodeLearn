@@ -115,6 +115,7 @@ class FindMentorActivity : AppCompatActivity() {
 
         val filterItems = mutableListOf<Pair<Int?, String>>()
         filterItems.add(null to "All")
+
         uniqueSpecializations.forEach { spec ->
             filterItems.add(spec.course_id to spec.course_name)
         }
@@ -122,20 +123,26 @@ class FindMentorActivity : AppCompatActivity() {
         filterItems.forEach { filter ->
             val chip = TextView(this)
             chip.text = filter.second
-            chip.setPadding(dp(14), dp(8), dp(14), dp(8))
+            chip.textSize = 13f
+            chip.gravity = android.view.Gravity.CENTER
 
             val isSelected = selectedCourseFilter == filter.first
+
             if (isSelected) {
                 chip.setTextColor(android.graphics.Color.WHITE)
-                chip.setBackgroundColor(android.graphics.Color.parseColor("#2F6FED"))
+                chip.setBackgroundResource(R.drawable.bg_filter_selected)
             } else {
                 chip.setTextColor(android.graphics.Color.parseColor("#2F6FED"))
                 chip.setBackgroundResource(R.drawable.bg_role_badge)
             }
 
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8))
+
             val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(36)
             )
+
             params.marginEnd = dp(8)
             chip.layoutParams = params
 
