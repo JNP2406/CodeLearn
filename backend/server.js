@@ -12,6 +12,7 @@ const certificateRoutes = require("./routes/certificates");
 const profileRoutes = require("./routes/profiles");
 const mentoringRoutes = require("./routes/mentorings");
 const notificationRoutes = require("./routes/notifications");
+const mentorCertificateRoutes = require("./routes/mentorCertificates");
 
 const app = express();
 const PORT = 3001;
@@ -40,7 +41,7 @@ app.use("/api/certificates", certificateRoutes);
 app.use("/api/profile", profileRoutes);
 app.use("/api/mentorings", mentoringRoutes);
 app.use("/api/notifications", notificationRoutes);
-app.use("/api/notifications", notificationRoutes);
+app.use("/api/mentor-certificates", mentorCertificateRoutes);
 
 app.get("/api/health", async (req, res) => {
   try {

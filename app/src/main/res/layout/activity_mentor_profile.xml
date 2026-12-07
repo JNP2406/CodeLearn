@@ -172,6 +172,16 @@
                 android:textColor="#94A3B8"
                 android:textSize="12sp" />
 
+            <LinearLayout
+                android:id="@+id/mentorCertificateContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginEnd="24dp"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/btnSignOut"
                 android:layout_width="match_parent"

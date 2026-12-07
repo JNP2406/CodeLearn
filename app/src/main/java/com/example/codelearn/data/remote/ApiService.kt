@@ -33,6 +33,8 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
+import okhttp3.RequestBody
+import retrofit2.http.DELETE
 
 interface ApiService {
 
@@ -93,6 +95,25 @@ interface ApiService {
 
     @GET("api/certificates/my-certificates")
     suspend fun getMyCertificates(@Header("Authorization") token: String): Response<CertificateListResponse>
+
+    @GET("api/mentor-certificates")
+    suspend fun getMentorCertificates(
+        @Header("Authorization") token: String
+    ): Response<MentorCertificateListResponse>
+
+    @Multipart
+    @POST("api/mentor-certificates")
+    suspend fun uploadMentorCertificate(
+        @Header("Authorization") token: String,
+        @Part("certificate_name") certificateName: RequestBody,
+        @Part certificatePdf: MultipartBody.Part
+    ): Response<MentorCertificateUploadResponse>
+
+    @DELETE("api/mentor-certificates/{id}")
+    suspend fun deleteMentorCertificate(
+        @Header("Authorization") token: String,
+        @Path("id") certificateId: Int
+    ): Response<MentorCertificateDeleteResponse>
 
     @GET("api/profile/me")
     suspend fun getMyProfile(@Header("Authorization") token: String): Response<ProfileResponse>
@@ -379,4 +400,26 @@ data class StudentCertificateResponse(
     val certificate_id: String,
     val pdf_url: String?,
     val claimed_at: String?
+)
+
+data class MentorCertificateResponse(
+    val id: Int,
+    val mentor_id: Int,
+    val certificate_name: String,
+    val pdf_url: String,
+    val uploaded_at: String
+)
+
+data class MentorCertificateListResponse(
+    val message: String,
+    val certificates: List<MentorCertificateResponse>
+)
+
+data class MentorCertificateUploadResponse(
+    val message: String,
+    val certificate: MentorCertificateResponse
+)
+
+data class MentorCertificateDeleteResponse(
+    val message: String
 )

@@ -4,12 +4,16 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.codelearn.data.remote.MentorCertificateResponse
 import com.example.codelearn.data.remote.StudentCertificateResponse
 import com.example.codelearn.data.repository.ProfileRepository
 import com.example.codelearn.model.ProfileSpecialization
 import com.example.codelearn.model.ProfileUser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import org.json.JSONObject
 
 class ProfileViewModel : ViewModel() {
 
@@ -19,12 +23,19 @@ class ProfileViewModel : ViewModel() {
     val profile: LiveData<ProfileUser> = _profile
 
     private val _specializations = MutableLiveData<List<ProfileSpecialization>>(emptyList())
-
     val specializations: LiveData<List<ProfileSpecialization>> = _specializations
 
     private val _certificates = MutableLiveData<List<StudentCertificateResponse>>(emptyList())
-
     val certificates: LiveData<List<StudentCertificateResponse>> = _certificates
+
+    private val _mentorCertificates = MutableLiveData<List<MentorCertificateResponse>>(emptyList())
+    val mentorCertificates: LiveData<List<MentorCertificateResponse>> = _mentorCertificates
+
+    private val _certificateLoading = MutableLiveData(false)
+    val certificateLoading: LiveData<Boolean> = _certificateLoading
+
+    private val _certificateUploadSuccess = MutableLiveData(false)
+    val certificateUploadSuccess: LiveData<Boolean> = _certificateUploadSuccess
 
     private val _message = MutableLiveData<String?>()
     val message: LiveData<String?> = _message
@@ -148,6 +159,145 @@ class ProfileViewModel : ViewModel() {
                 _message.value = e.message ?: "Failed to upload cover"
             }
         }
+    }
+
+    fun loadMentorCertificates(token: String) {
+        if (_certificateLoading.value == true) return
+
+        viewModelScope.launch {
+            _certificateLoading.value = true
+
+            try {
+                refreshMentorCertificates(token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = e.message ?: "Failed to load certificates"
+            } finally {
+                _certificateLoading.value = false
+            }
+        }
+    }
+
+    fun uploadMentorCertificate(
+        token: String,
+        certificateName: RequestBody,
+        certificatePdf: MultipartBody.Part
+    ) {
+        if (_certificateLoading.value == true) return
+
+        viewModelScope.launch {
+            _certificateLoading.value = true
+            _certificateUploadSuccess.value = false
+
+            try {
+                val response = repository.uploadMentorCertificate(
+                    token,
+                    certificateName,
+                    certificatePdf
+                )
+
+                if (response.isSuccessful && response.body() != null) {
+                    val result = response.body()!!
+                    val currentCertificates = _mentorCertificates.value.orEmpty()
+
+                    _mentorCertificates.value = listOf(result.certificate) +
+                            currentCertificates.filter {
+                                it.id != result.certificate.id
+                            }
+
+                    _certificateUploadSuccess.value = true
+                    _message.value = result.message
+
+                    refreshMentorCertificates(token)
+                } else {
+                    _message.value = parseErrorMessage(
+                        response.errorBody()?.string(),
+                        "Failed to upload certificate"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = e.message ?: "Failed to upload certificate"
+            } finally {
+                _certificateLoading.value = false
+            }
+        }
+    }
+
+    fun deleteMentorCertificate(token: String, certificateId: Int) {
+        if (_certificateLoading.value == true) return
+
+        viewModelScope.launch {
+            _certificateLoading.value = true
+
+            try {
+                val response = repository.deleteMentorCertificate(
+                    token,
+                    certificateId
+                )
+
+                if (response.isSuccessful) {
+                    _mentorCertificates.value = _mentorCertificates.value.orEmpty()
+                        .filter { it.id != certificateId }
+
+                    _message.value = response.body()?.message
+                        ?: "Certificate deleted successfully"
+
+                    refreshMentorCertificates(token)
+                } else {
+                    _message.value = parseErrorMessage(
+                        response.errorBody()?.string(),
+                        "Failed to delete certificate"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.value = e.message ?: "Failed to delete certificate"
+            } finally {
+                _certificateLoading.value = false
+            }
+        }
+    }
+
+    private suspend fun refreshMentorCertificates(token: String) {
+        try {
+            val response = repository.getMentorCertificates(token)
+
+            if (response.isSuccessful && response.body() != null) {
+                _mentorCertificates.value = response.body()?.certificates.orEmpty()
+            } else {
+                _message.value = parseErrorMessage(
+                    response.errorBody()?.string(),
+                    "Failed to load certificates"
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _message.value = e.message ?: "Failed to refresh certificates"
+        }
+    }
+
+    private fun parseErrorMessage(
+        errorBody: String?,
+        fallback: String
+    ): String {
+        return try {
+            if (errorBody.isNullOrBlank()) {
+                fallback
+            } else {
+                JSONObject(errorBody).optString("message", fallback)
+            }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    fun clearCertificateUploadSuccess() {
+        _certificateUploadSuccess.value = false
     }
 
     fun clearMessage() {
