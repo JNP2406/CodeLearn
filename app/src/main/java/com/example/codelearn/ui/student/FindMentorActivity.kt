@@ -67,12 +67,21 @@ class FindMentorActivity : AppCompatActivity() {
     private fun setupObservers() {
         viewModel.mentors.observe(this) { mentors ->
             allMentors = mentors
-            renderFilterChips(mentors)
             filterMentors()
         }
 
         courseViewModel.courses.observe(this) { courses ->
             allCourses = courses ?: emptyList()
+
+            if (
+                selectedCourseFilter != null &&
+                allCourses.none { it.id == selectedCourseFilter }
+            ) {
+                selectedCourseFilter = null
+            }
+
+            renderFilterChips()
+            filterMentors()
         }
 
         viewModel.message.observe(this) {
@@ -104,27 +113,26 @@ class FindMentorActivity : AppCompatActivity() {
         })
     }
 
-    private fun renderFilterChips(mentors: List<MentorListItem>) {
+    private fun renderFilterChips() {
         val container = findViewById<LinearLayout>(R.id.filterContainer)
         container.removeAllViews()
-
-        val uniqueSpecializations = mentors
-            .flatMap { it.specializations }
-            .distinctBy { it.course_id }
-            .sortedBy { it.course_id }
 
         val filterItems = mutableListOf<Pair<Int?, String>>()
         filterItems.add(null to "All")
 
-        uniqueSpecializations.forEach { spec ->
-            filterItems.add(spec.course_id to spec.course_name)
-        }
+        allCourses
+            .distinctBy { it.id }
+            .sortedBy { it.id }
+            .forEach { course ->
+                filterItems.add(course.id to course.name)
+            }
 
         filterItems.forEach { filter ->
             val chip = TextView(this)
             chip.text = filter.second
             chip.textSize = 13f
             chip.gravity = android.view.Gravity.CENTER
+            chip.isSingleLine = true
 
             val isSelected = selectedCourseFilter == filter.first
 
@@ -148,7 +156,7 @@ class FindMentorActivity : AppCompatActivity() {
 
             chip.setOnClickListener {
                 selectedCourseFilter = filter.first
-                renderFilterChips(mentors)
+                renderFilterChips()
                 filterMentors()
             }
 
