@@ -4,7 +4,8 @@ data class MentorDashboardResponse(
     val active_count: Int,
     val max_active: Int,
     val active_mentorings: List<ActiveMentoring>,
-    val pending_requests: List<MentoringRequest>
+    val pending_requests: List<MentoringRequest>,
+    val ended_mentorings: List<ActiveMentoring>? = null
 )
 
 data class ActiveMentoring(
@@ -20,7 +21,12 @@ data class ActiveMentoring(
     val include_final_project: Int,
     val start_date: String?,
     val deadline_at: String?,
-    val status: String
+    val status: String,
+    val ended_at: String? = null,
+    val last_message: String? = null,
+    val last_message_type: String? = null,
+    val last_message_sender_id: Int? = null,
+    val last_message_at: String? = null
 )
 
 data class MentoringRequest(
@@ -84,7 +90,11 @@ data class StudentMentoringItem(
     val start_at: String?,
     val deadline_at: String?,
     val ended_at: String?,
-    val status: String
+    val status: String,
+    val last_message: String? = null,
+    val last_message_type: String? = null,
+    val last_message_sender_id: Int? = null,
+    val last_message_at: String? = null
 )
 
 data class MentoringStatusResponse(val mentoring: MentoringStatusItem, val can_chat: Boolean)

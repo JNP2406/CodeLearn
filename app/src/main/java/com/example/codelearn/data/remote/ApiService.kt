@@ -35,6 +35,9 @@ import retrofit2.http.Part
 import retrofit2.http.Path
 import okhttp3.RequestBody
 import retrofit2.http.DELETE
+import com.example.codelearn.model.ChatHistoryResponse
+import com.example.codelearn.model.SendChatMessageRequest
+import com.example.codelearn.model.SendChatMessageResponse
 
 interface ApiService {
 
@@ -195,6 +198,18 @@ interface ApiService {
         @Header("Authorization") token: String, @Path("notificationId") notificationId: Int
     ): Response<NotificationActionResponse>
 
+    @GET("api/messages/{mentoringId}")
+    suspend fun getChatMessages(
+        @Header("Authorization") token: String,
+        @Path("mentoringId") mentoringId: Int
+    ): Response<ChatHistoryResponse>
+
+    @POST("api/messages/{mentoringId}")
+    suspend fun sendChatMessage(
+        @Header("Authorization") token: String,
+        @Path("mentoringId") mentoringId: Int,
+        @Body request: SendChatMessageRequest
+    ): Response<SendChatMessageResponse>
 }
 
 data class HealthResponse(val message: String)

@@ -20,6 +20,8 @@ import com.example.codelearn.util.ActivityConfig
 import com.example.codelearn.util.AvatarHelper
 import com.example.codelearn.util.NotificationBadgeHelper
 import com.example.codelearn.viewmodel.StudentMentorViewModel
+import android.text.TextUtils
+import com.example.codelearn.util.ChatPreviewHelper
 
 class StudentMentorActivity : AppCompatActivity() {
 
@@ -42,19 +44,41 @@ class StudentMentorActivity : AppCompatActivity() {
         setupClicks()
         setupNavigation()
         setupNotification()
+    }
 
-        viewModel.loadMentorings(token)
+
+    override fun onStart() {
+        super.onStart()
+
+        if (
+            ::sessionManager.isInitialized &&
+            token.isNotBlank()
+        ) {
+            viewModel.startRealtime(token)
+        }
     }
 
     override fun onResume() {
         super.onResume()
 
-        if (::sessionManager.isInitialized && token.isNotBlank()) {
-            viewModel.loadMentorings(token)
-
-            NotificationBadgeHelper.refresh(this, sessionManager, R.id.tvNotificationBadge)
+        if (
+            ::sessionManager.isInitialized &&
+            token.isNotBlank()
+        ) {
+            NotificationBadgeHelper.refresh(
+                this,
+                sessionManager,
+                R.id.tvNotificationBadge
+            )
         }
     }
+
+    override fun onStop() {
+        viewModel.stopRealtime()
+
+        super.onStop()
+    }
+
 
     private fun setupObservers() {
         viewModel.mentorings.observe(this) { mentorings ->
@@ -225,11 +249,35 @@ class StudentMentorActivity : AppCompatActivity() {
             }
         )
 
+        val lastMessage = TextView(this)
+
+        lastMessage.text = ChatPreviewHelper.format(
+            message = mentoring.last_message,
+            messageType = mentoring.last_message_type,
+            senderId = mentoring.last_message_sender_id,
+            currentUserId = sessionManager.getUserId(),
+            fallback = if (mentoring.status == "active") {
+                "No messages yet"
+            } else {
+                "Read-only conversation"
+            }
+        )
+
+        lastMessage.textSize = 11f
+        lastMessage.maxLines = 1
+        lastMessage.ellipsize = TextUtils.TruncateAt.END
+
+        lastMessage.setTextColor(
+            Color.parseColor("#64748B")
+        )
+
         content.addView(name)
-
         content.addView(course)
+        content.addView(lastMessage)
 
-        content.addView(status)
+        if (mentoring.status != "active") {
+            content.addView(status)
+        }
 
         card.addView(avatarContainer)
 

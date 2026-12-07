@@ -513,40 +513,44 @@ router.get("/student/dashboard", authMiddleware, async (req, res) => {
 
     const [mentorings] = await db.query(
       `
-                    SELECT
-                        m.id AS mentoring_id,
-                        m.mentor_id,
-                        u.name AS mentor_name,
-                        u.campus AS mentor_campus,
-                        u.profile_image AS mentor_profile_image,
-                        m.course_id,
-                        c.name AS course_name,
-                        m.from_session AS start_session,
-                        COALESCE(
-                            m.to_session,
-                            m.from_session
-                        ) AS end_session,
-                        m.include_final_project,
-                        m.start_at,
-                        m.deadline_at,
-                        m.ended_at,
-                        m.status
-                    FROM mentorings m
-                    JOIN users u
-                        ON u.id = m.mentor_id
-                    JOIN courses c
-                        ON c.id = m.course_id
-                    WHERE m.student_id = ?
-                    ORDER BY
-                        CASE
-                            WHEN m.status = 'active'
-                                THEN 0
-                            WHEN m.status = 'completed'
-                                THEN 1
-                            ELSE 2
-                        END,
-                        m.start_at DESC
-                    `,
+      SELECT
+          m.id AS mentoring_id,
+          m.mentor_id,
+          u.name AS mentor_name,
+          u.campus AS mentor_campus,
+          u.profile_image AS mentor_profile_image,
+          m.course_id,
+          c.name AS course_name,
+          m.from_session AS start_session,
+          COALESCE(m.to_session, m.from_session) AS end_session,
+          m.include_final_project,
+          m.start_at,
+          m.deadline_at,
+          m.ended_at,
+          m.status,
+          lm.message_text AS last_message,
+          lm.message_type AS last_message_type,
+          lm.sender_id AS last_message_sender_id,
+          lm.sent_at AS last_message_at
+      FROM mentorings m
+      JOIN users u ON u.id = m.mentor_id
+      JOIN courses c ON c.id = m.course_id
+      LEFT JOIN messages lm ON lm.id = (
+          SELECT msg.id
+          FROM messages msg
+          WHERE msg.mentoring_id = m.id
+          ORDER BY msg.sent_at DESC, msg.id DESC
+          LIMIT 1
+      )
+      WHERE m.student_id = ?
+      ORDER BY
+          CASE
+              WHEN m.status = 'active' THEN 0
+              WHEN m.status = 'completed' THEN 1
+              ELSE 2
+          END,
+          m.start_at DESC
+      `,
       [studentId],
     );
 
@@ -574,78 +578,91 @@ router.get("/mentor/dashboard", authMiddleware, async (req, res) => {
 
     const mentorId = req.user.id;
 
-    const [activeMentorings] = await db.query(
+    const [mentorings] = await db.query(
       `
-                    SELECT
-                        m.id AS mentoring_id,
-                        m.student_id,
-                        u.name AS student_name,
-                        u.campus AS student_campus,
-                        u.profile_image AS student_profile_image,
-                        m.course_id,
-                        c.name AS course_name,
-                        m.from_session AS start_session,
-                        COALESCE(
-                            m.to_session,
-                            m.from_session
-                        ) AS end_session,
-                        m.include_final_project,
-                        m.start_at AS start_date,
-                        m.deadline_at,
-                        m.ended_at,
-                        m.status
-                    FROM mentorings m
-                    JOIN users u
-                        ON u.id = m.student_id
-                    JOIN courses c
-                        ON c.id = m.course_id
-                    WHERE m.mentor_id = ?
-                    AND m.status = 'active'
-                    ORDER BY
-                        m.deadline_at ASC
-                    `,
+      SELECT
+          m.id AS mentoring_id,
+          m.student_id,
+          u.name AS student_name,
+          u.campus AS student_campus,
+          u.profile_image AS student_profile_image,
+          m.course_id,
+          c.name AS course_name,
+          m.from_session AS start_session,
+          COALESCE(m.to_session, m.from_session) AS end_session,
+          m.include_final_project,
+          m.start_at AS start_date,
+          m.deadline_at,
+          m.ended_at,
+          m.status,
+          lm.message_text AS last_message,
+          lm.message_type AS last_message_type,
+          lm.sender_id AS last_message_sender_id,
+          lm.sent_at AS last_message_at
+      FROM mentorings m
+      JOIN users u ON u.id = m.student_id
+      JOIN courses c ON c.id = m.course_id
+      LEFT JOIN messages lm ON lm.id = (
+          SELECT msg.id
+          FROM messages msg
+          WHERE msg.mentoring_id = m.id
+          ORDER BY msg.sent_at DESC, msg.id DESC
+          LIMIT 1
+      )
+      WHERE m.mentor_id = ?
+      AND m.status IN ('active', 'completed', 'expired')
+      ORDER BY m.deadline_at ASC
+      `,
       [mentorId],
     );
 
+    const activeMentorings = mentorings.filter(
+      (mentoring) => mentoring.status === "active",
+    );
+
+    const endedMentorings = mentorings
+      .filter(
+        (mentoring) =>
+          mentoring.status === "completed" ||
+          mentoring.status === "expired",
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.ended_at || b.deadline_at) -
+          new Date(a.ended_at || a.deadline_at),
+      );
+
     const [pendingRequests] = await db.query(
       `
-                    SELECT
-                        mr.id AS request_id,
-                        mr.student_id,
-                        u.name AS student_name,
-                        u.campus AS student_campus,
-                        u.profile_image AS student_profile_image,
-                        mr.course_id,
-                        c.name AS course_name,
-                        mr.from_session AS start_session,
-                        COALESCE(
-                            mr.to_session,
-                            mr.from_session
-                        ) AS end_session,
-                        mr.include_final_project,
-                        mr.status,
-                        mr.created_at AS requested_at
-                    FROM mentoring_requests mr
-                    JOIN users u
-                        ON u.id = mr.student_id
-                    JOIN courses c
-                        ON c.id = mr.course_id
-                    WHERE mr.mentor_id = ?
-                    AND mr.status = 'pending'
-                    ORDER BY
-                        mr.created_at DESC
-                    `,
+      SELECT
+          mr.id AS request_id,
+          mr.student_id,
+          u.name AS student_name,
+          u.campus AS student_campus,
+          u.profile_image AS student_profile_image,
+          mr.course_id,
+          c.name AS course_name,
+          mr.from_session AS start_session,
+          COALESCE(mr.to_session, mr.from_session) AS end_session,
+          mr.include_final_project,
+          mr.status,
+          mr.created_at AS requested_at
+      FROM mentoring_requests mr
+      JOIN users u ON u.id = mr.student_id
+      JOIN courses c ON c.id = mr.course_id
+      WHERE mr.mentor_id = ?
+      AND mr.status = 'pending'
+      ORDER BY mr.created_at DESC
+      `,
       [mentorId],
     );
 
     return res.status(200).json({
       active_count: activeMentorings.length,
-
       max_active: constants.MAX_ACTIVE_MENTEES,
-
       active_mentorings: activeMentorings,
-
       pending_requests: pendingRequests,
+      ended_mentorings: endedMentorings,
     });
   } catch (error) {
     console.error(error);
