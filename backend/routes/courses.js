@@ -9,11 +9,12 @@ const router = express.Router();
 |--------------------------------------------------------------------------
 | GET /api/courses
 |
-| Mengambil semua course.
+| Mengambil semua course (opsional dengan query filter ?q=...).
 */
 router.get("/", async (req, res) => {
   try {
-    const [courses] = await db.query(`
+    const search = req.query.q || req.query.search || "";
+    let sql = `
             SELECT
                 id,
                 name,
@@ -22,13 +23,25 @@ router.get("/", async (req, res) => {
                 total_sessions,
                 image_url
             FROM courses
+    `;
+    const params = [];
+
+    if (search.trim()) {
+      sql += ` WHERE LOWER(name) LIKE ? OR LOWER(description) LIKE ? OR LOWER(category) LIKE ? `;
+      const term = `%${search.trim().toLowerCase()}%`;
+      params.push(term, term, term);
+    }
+
+    sql += `
             ORDER BY
                 CASE
                     WHEN category = 'basic' THEN 1
                     ELSE 2
                 END,
                 id ASC
-        `);
+    `;
+
+    const [courses] = await db.query(sql, params);
 
     res.status(200).json({
       message: "Courses retrieved successfully",

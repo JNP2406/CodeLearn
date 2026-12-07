@@ -93,18 +93,34 @@ class StudentHomeActivity : AppCompatActivity() {
                         it.category.lowercase().contains(cleanQuery)
             }
         }
-        renderCourses(filtered)
+        renderCourses(filtered, query.trim())
     }
 
-    private fun renderCourses(courses: List<CourseResponse>) {
+    private fun renderCourses(courses: List<CourseResponse>, query: String = "") {
         val basicContainer = findViewById<LinearLayout>(R.id.basicCoursesContainer)
         val advancedContainer = findViewById<LinearLayout>(R.id.advancedCoursesContainer)
+        val tvEmpty = findViewById<TextView>(R.id.tvEmptyCourses)
+        val basicsHeader = findViewById<View>(R.id.layoutBasicsHeader)
+        val basicsScroll = findViewById<View>(R.id.layoutBasicsScroll)
 
         basicContainer?.removeAllViews()
         advancedContainer?.removeAllViews()
 
+        if (courses.isEmpty()) {
+            tvEmpty?.visibility = View.VISIBLE
+            tvEmpty?.text = if (query.isNotBlank()) "No courses found matching '$query'" else "No courses found"
+            basicsHeader?.visibility = View.GONE
+            basicsScroll?.visibility = View.GONE
+            return
+        }
+
+        tvEmpty?.visibility = View.GONE
+
         val basicList = courses.filter { it.category == "basic" }
         val advancedList = courses.filter { it.category == "advanced" }
+
+        basicsHeader?.visibility = if (basicList.isNotEmpty()) View.VISIBLE else View.GONE
+        basicsScroll?.visibility = if (basicList.isNotEmpty()) View.VISIBLE else View.GONE
 
         basicList.forEach { course ->
             basicContainer?.addView(createBasicCourseView(course))
