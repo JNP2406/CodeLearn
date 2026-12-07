@@ -218,7 +218,7 @@ class MentorProfileActivity : AppCompatActivity() {
     }
 
     private fun renderSpecializations(specializations: List<ProfileSpecialization>) {
-        val container = findViewById<LinearLayout>(R.id.specializationContainer)
+        val container = findViewById<android.view.ViewGroup>(R.id.specializationContainer)
         container.removeAllViews()
 
         if (specializations.isEmpty()) {
@@ -235,14 +235,6 @@ class MentorProfileActivity : AppCompatActivity() {
             tag.setTextColor(Color.parseColor("#2F6FED"))
             tag.setBackgroundResource(R.drawable.bg_role_badge)
             tag.setPadding(dp(10), dp(5), dp(10), dp(5))
-
-            val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-
-            params.marginEnd = dp(8)
-            tag.layoutParams = params
 
             container.addView(tag)
         }
