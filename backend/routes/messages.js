@@ -229,9 +229,19 @@ router.post("/:mentoringId", authMiddleware, async (req, res) => {
       [result.insertId],
     );
 
+    const savedMessage = messages[0];
+    const io = req.app.get("io");
+
+    if (io && savedMessage) {
+      io.to(`mentoring:${mentoringId}`).emit(
+        "new_message",
+        savedMessage,
+      );
+    }
+
     return res.status(201).json({
       message: "Message sent successfully",
-      data: messages[0],
+      data: savedMessage,
     });
   } catch (error) {
     console.error("Send message error:", error);

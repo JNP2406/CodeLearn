@@ -1,4 +1,5 @@
 const express = require("express");
+const http = require("http");
 const path = require("path");
 const db = require("./db");
 
@@ -14,9 +15,14 @@ const mentoringRoutes = require("./routes/mentorings");
 const notificationRoutes = require("./routes/notifications");
 const mentorCertificateRoutes = require("./routes/mentorCertificates");
 const messageRoutes = require("./routes/messages");
+const initializeChatSocket = require("./socket/chatSocket");
 
 const app = express();
+const server = http.createServer(app);
+const io = initializeChatSocket(server);
 const PORT = 3001;
+
+app.set("io", io);
 
 app.use(express.json());
 
@@ -63,6 +69,7 @@ app.get("/api/health", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`CodeLearn API running on http://localhost:${PORT}`);
+  console.log("Socket.IO real-time chat is ready");
 });
