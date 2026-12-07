@@ -4,6 +4,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.codelearn.data.repository.CourseRepository
 import com.example.codelearn.data.repository.StudentCalendarRepository
 import com.example.codelearn.model.StudentCalendarEvent
 import com.example.codelearn.model.StudentMentoringItem
@@ -13,6 +14,7 @@ import java.time.LocalDate
 class StudentCalendarViewModel : ViewModel() {
 
     private val repository = StudentCalendarRepository()
+    private val courseRepository = CourseRepository()
 
     private val _events = MutableLiveData<List<StudentCalendarEvent>>()
 
@@ -110,7 +112,18 @@ class StudentCalendarViewModel : ViewModel() {
     private suspend fun loadSessionEvents(
         token: String, result: MutableList<StudentCalendarEvent>
     ) {
-        for (courseId in 1..7) {
+        val courseIds = try {
+            val coursesResponse = courseRepository.getCourses()
+            if (coursesResponse.isSuccessful) {
+                coursesResponse.body()?.courses?.map { it.id } ?: emptyList()
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        for (courseId in courseIds) {
             try {
                 val response = repository.getCourseProgress(token, courseId)
 

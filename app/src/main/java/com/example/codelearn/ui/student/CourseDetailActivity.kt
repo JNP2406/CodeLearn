@@ -11,10 +11,13 @@ import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import coil.load
 import com.example.codelearn.R
 import com.example.codelearn.data.local.SessionManager
+import com.example.codelearn.data.remote.ApiClient
 import com.example.codelearn.data.remote.CourseDetail
 import com.example.codelearn.util.ActivityConfig
+import com.example.codelearn.util.CourseVisualHelper
 import com.example.codelearn.viewmodel.CourseViewModel
 import com.example.codelearn.viewmodel.ProgressViewModel
 import com.google.android.material.button.MaterialButton
@@ -62,7 +65,6 @@ class CourseDetailActivity : AppCompatActivity() {
         setupListeners()
         setupObservers()
 
-        // Disable sementara sampai data course selesai load
         btnTakeCourse.isEnabled = false
 
         courseViewModel.loadCourseDetail(courseId)
@@ -98,28 +100,16 @@ class CourseDetailActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            /*
-             * Kalau course sudah pernah diambil,
-             * langsung masuk ke Course Section.
-             */
             if (courseAlreadyTaken) {
                 openCourseSection()
                 return@setOnClickListener
             }
 
-            /*
-             * Kalau belum pernah diambil,
-             * tampilkan confirmation.
-             */
             showTakeCourseConfirmation(course)
         }
     }
 
     private fun setupObservers() {
-
-        // =========================
-        // COURSE DETAIL
-        // =========================
 
         courseViewModel.courseDetail.observe(this) { course ->
 
@@ -129,7 +119,6 @@ class CourseDetailActivity : AppCompatActivity() {
 
                 showCourse(course)
 
-                // Pastikan tombol aktif
                 btnTakeCourse.isEnabled = true
             }
         }
@@ -142,19 +131,10 @@ class CourseDetailActivity : AppCompatActivity() {
             }
         }
 
-
-        // =========================
-        // CHECK EXISTING PROGRESS
-        // =========================
-
         progressViewModel.courseProgress.observe(this) { result ->
 
             result.onSuccess {
 
-                /*
-                 * Kalau endpoint progress sukses,
-                 * berarti student sudah mengambil course.
-                 */
                 courseAlreadyTaken = true
 
                 btnTakeCourse.text = "Continue Course"
@@ -166,10 +146,6 @@ class CourseDetailActivity : AppCompatActivity() {
 
                 val message = error.message ?: ""
 
-                /*
-                 * 404 berarti student belum pernah
-                 * mengambil course ini.
-                 */
                 if (message.contains("404")) {
 
                     courseAlreadyTaken = false
@@ -178,10 +154,6 @@ class CourseDetailActivity : AppCompatActivity() {
 
                 } else {
 
-                    /*
-                     * Kalau error lain, tetap biarkan
-                     * tombol bisa digunakan.
-                     */
                     courseAlreadyTaken = false
 
                     btnTakeCourse.text = "Take this Course"
@@ -190,11 +162,6 @@ class CourseDetailActivity : AppCompatActivity() {
                 btnTakeCourse.isEnabled = true
             }
         }
-
-
-        // =========================
-        // TAKE COURSE RESULT
-        // =========================
 
         progressViewModel.takeCourseResult.observe(this) { result ->
 
@@ -214,9 +181,6 @@ class CourseDetailActivity : AppCompatActivity() {
 
                 btnTakeCourse.isEnabled = true
 
-                /*
-                 * 409 = course sudah pernah diambil.
-                 */
                 if (message.contains("409")) {
 
                     courseAlreadyTaken = true
@@ -276,36 +240,17 @@ class CourseDetailActivity : AppCompatActivity() {
 
             imgCourseBanner.visibility = View.GONE
 
-            tvCourseIcon.setTextColor(Color.WHITE)
+            tvCourseIcon.text = CourseVisualHelper.getCourseInitial(course.name)
 
-            when (course.id) {
+            val isJavaScript = course.name.lowercase().contains("javascript")
 
-                1 -> {
-                    tvCourseIcon.text = "Py"
+            tvCourseIcon.setTextColor(
+                if (isJavaScript) Color.parseColor("#0F172A") else Color.WHITE
+            )
 
-                    basicCourseBanner.setCardBackgroundColor(Color.parseColor("#2F6FED"))
-                }
+            val bgColorHex = CourseVisualHelper.getCourseColorHex(course.name)
 
-                2 -> {
-                    tvCourseIcon.text = "C"
-
-                    basicCourseBanner.setCardBackgroundColor(Color.parseColor("#138A7E"))
-                }
-
-                3 -> {
-                    tvCourseIcon.text = "Jv"
-
-                    basicCourseBanner.setCardBackgroundColor(Color.parseColor("#C35B00"))
-                }
-
-                4 -> {
-                    tvCourseIcon.text = "JS"
-
-                    tvCourseIcon.setTextColor(Color.parseColor("#0F172A"))
-
-                    basicCourseBanner.setCardBackgroundColor(Color.parseColor("#F59E0B"))
-                }
-            }
+            basicCourseBanner.setCardBackgroundColor(Color.parseColor(bgColorHex))
 
         } else {
 
@@ -313,19 +258,22 @@ class CourseDetailActivity : AppCompatActivity() {
 
             imgCourseBanner.visibility = View.VISIBLE
 
-            when (course.id) {
+            if (!course.image_url.isNullOrBlank()) {
 
-                5 -> {
-                    imgCourseBanner.setImageResource(R.drawable.banner_data_structures)
+                val fullUrl = if (course.image_url.startsWith("http")) course.image_url
+
+                else "${ApiClient.BASE_URL}${course.image_url}"
+
+                imgCourseBanner.load(fullUrl) {
+
+                    crossfade(true)
+
+                    error(CourseVisualHelper.getCourseBannerDrawableRes(course.name))
                 }
 
-                6 -> {
-                    imgCourseBanner.setImageResource(R.drawable.banner_web_development)
-                }
+            } else {
 
-                7 -> {
-                    imgCourseBanner.setImageResource(R.drawable.banner_data_structures)
-                }
+                imgCourseBanner.setImageResource(CourseVisualHelper.getCourseBannerDrawableRes(course.name))
             }
         }
     }
@@ -350,9 +298,6 @@ class CourseDetailActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
 
-                /*
-                 * Disable supaya tidak double click.
-                 */
                 btnTakeCourse.isEnabled = false
                 btnTakeCourse.text = "Starting course..."
 

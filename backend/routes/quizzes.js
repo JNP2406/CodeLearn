@@ -1,6 +1,7 @@
 const express = require("express");
 const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
+const constants = require("../config/constants");
 
 const router = express.Router();
 
@@ -427,7 +428,7 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
 
     const score = Math.round((correctAnswers / totalQuestions) * 100);
 
-    const passed = isDemo || correctAnswers >= 8;
+    const passed = isDemo || score >= constants.QUIZ_PASSING_PERCENTAGE;
 
     if (!passed) {
       await connection.query(
@@ -483,7 +484,7 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
                         NOW(),
                         DATE_ADD(
                             NOW(),
-                            INTERVAL 7 DAY
+                            INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
                         ),
                         NOW(),
                         'passed',
@@ -557,7 +558,7 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
                             NOW(),
                             DATE_ADD(
                                 NOW(),
-                                INTERVAL 7 DAY
+                                INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
                             ),
                             NULL,
                             'active',

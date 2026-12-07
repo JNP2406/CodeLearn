@@ -76,54 +76,11 @@
         android:textStyle="bold" />
 
     <LinearLayout
+        android:id="@+id/specializationCheckboxContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:orientation="vertical">
-
-        <CheckBox
-            android:id="@+id/checkPython"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Python" />
-
-        <CheckBox
-            android:id="@+id/checkC"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="C" />
-
-        <CheckBox
-            android:id="@+id/checkJava"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Java" />
-
-        <CheckBox
-            android:id="@+id/checkJavaScript"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="JavaScript" />
-
-        <CheckBox
-            android:id="@+id/checkDataStructures"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Data Structures" />
-
-        <CheckBox
-            android:id="@+id/checkOop"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Object-Oriented Programming" />
-
-        <CheckBox
-            android:id="@+id/checkCompBio"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Computational Biology" />
-
-    </LinearLayout>
+        android:orientation="vertical" />
 
     <LinearLayout
         android:layout_width="match_parent"

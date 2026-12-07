@@ -7,6 +7,7 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.Window
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
@@ -18,19 +19,28 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import com.example.codelearn.R
 import com.example.codelearn.data.local.SessionManager
+import com.example.codelearn.data.remote.CourseResponse
 import com.example.codelearn.model.MentorListItem
 import com.example.codelearn.util.ActivityConfig
+import com.example.codelearn.viewmodel.CourseViewModel
 import com.example.codelearn.viewmodel.FindMentorViewModel
 
 class FindMentorActivity : AppCompatActivity() {
 
     private val viewModel: FindMentorViewModel by viewModels()
+    private val courseViewModel: CourseViewModel by viewModels()
 
     private lateinit var sessionManager: SessionManager
 
     private var allMentors: List<MentorListItem> = emptyList()
+    private var allCourses: List<CourseResponse> = emptyList()
 
     private var selectedCourseFilter: Int? = null
+
+    private companion object {
+        private const val MAX_MENTEES = 3
+        private const val DEFAULT_TOTAL_SESSIONS = 5
+    }
 
     private val token: String
         get() = sessionManager.getToken() ?: ""
@@ -45,19 +55,24 @@ class FindMentorActivity : AppCompatActivity() {
 
         setupObservers()
         setupSearch()
-        setupFilters()
 
         findViewById<View>(R.id.btnBack).setOnClickListener {
             finish()
         }
 
         viewModel.loadMentors(token)
+        courseViewModel.loadCourses()
     }
 
     private fun setupObservers() {
-        viewModel.mentors.observe(this) {
-            allMentors = it
+        viewModel.mentors.observe(this) { mentors ->
+            allMentors = mentors
+            renderFilterChips(mentors)
             filterMentors()
+        }
+
+        courseViewModel.courses.observe(this) { courses ->
+            allCourses = courses ?: emptyList()
         }
 
         viewModel.message.observe(this) {
@@ -79,54 +94,54 @@ class FindMentorActivity : AppCompatActivity() {
     private fun setupSearch() {
         findViewById<EditText>(R.id.etSearch).addTextChangedListener(object : TextWatcher {
 
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-            }
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 filterMentors()
             }
 
-            override fun afterTextChanged(s: Editable?) {
-            }
+            override fun afterTextChanged(s: Editable?) {}
         })
     }
 
-    private fun setupFilters() {
-        val filters = listOf(
-            null to "All",
-            1 to "Python",
-            2 to "C",
-            3 to "Java",
-            4 to "JavaScript",
-            5 to "Data Structures",
-            6 to "OOP",
-            7 to "Computational Biology"
-        )
-
+    private fun renderFilterChips(mentors: List<MentorListItem>) {
         val container = findViewById<LinearLayout>(R.id.filterContainer)
+        container.removeAllViews()
 
-        filters.forEach { filter ->
+        val uniqueSpecializations = mentors
+            .flatMap { it.specializations }
+            .distinctBy { it.course_id }
+            .sortedBy { it.course_id }
+
+        val filterItems = mutableListOf<Pair<Int?, String>>()
+        filterItems.add(null to "All")
+        uniqueSpecializations.forEach { spec ->
+            filterItems.add(spec.course_id to spec.course_name)
+        }
+
+        filterItems.forEach { filter ->
             val chip = TextView(this)
-
             chip.text = filter.second
-
             chip.setPadding(dp(14), dp(8), dp(14), dp(8))
 
-            chip.setTextColor(android.graphics.Color.parseColor("#2F6FED"))
-
-            chip.setBackgroundResource(R.drawable.bg_role_badge)
+            val isSelected = selectedCourseFilter == filter.first
+            if (isSelected) {
+                chip.setTextColor(android.graphics.Color.WHITE)
+                chip.setBackgroundColor(android.graphics.Color.parseColor("#2F6FED"))
+            } else {
+                chip.setTextColor(android.graphics.Color.parseColor("#2F6FED"))
+                chip.setBackgroundResource(R.drawable.bg_role_badge)
+            }
 
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             )
-
             params.marginEnd = dp(8)
-
             chip.layoutParams = params
 
             chip.setOnClickListener {
                 selectedCourseFilter = filter.first
-
+                renderFilterChips(mentors)
                 filterMentors()
             }
 
@@ -226,7 +241,7 @@ class FindMentorActivity : AppCompatActivity() {
 
         val capacity = TextView(this)
 
-        capacity.text = "${mentor.active_mentees}/3 mentees"
+        capacity.text = "${mentor.active_mentees}/$MAX_MENTEES mentees"
 
         capacity.textSize = 11f
 
@@ -295,13 +310,31 @@ class FindMentorActivity : AppCompatActivity() {
             }
         }
 
-        val sessions = listOf("Session 1", "Session 2", "Session 3", "Session 4", "Session 5")
+        fun updateSessionSpinners(courseId: Int) {
+            val course = allCourses.find { it.id == courseId }
+            val sessionCount = course?.total_sessions ?: DEFAULT_TOTAL_SESSIONS
+            val sessionList = (1..sessionCount).map { "Session $it" }
 
-        fromSpinner.adapter =
-            ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, sessions)
+            val adapter = ArrayAdapter(this@FindMentorActivity, android.R.layout.simple_spinner_dropdown_item, sessionList)
+            fromSpinner.adapter = adapter
+            toSpinner.adapter = adapter
+        }
 
-        toSpinner.adapter =
-            ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, sessions)
+        if (courses.isNotEmpty()) {
+            val selectedIndex = if (courseSpinner.selectedItemPosition in courses.indices) {
+                courseSpinner.selectedItemPosition
+            } else 0
+            updateSessionSpinners(courses[selectedIndex].course_id)
+        }
+
+        courseSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position in courses.indices) {
+                    updateSessionSpinners(courses[position].course_id)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
         view.findViewById<View>(R.id.btnCancel).setOnClickListener {
             dialog.dismiss()

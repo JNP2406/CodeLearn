@@ -78,7 +78,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="10 questions · Minimum 8 correct to pass"
+            android:text="8 questions"
             android:textSize="12sp"
             android:textColor="#64748B"/>
 
@@ -122,7 +122,7 @@
             android:id="@+id/tvAnsweredCount"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="0 of 10 answered"
+            android:text="0 of 8 answered"
             android:textSize="12sp"
             android:textColor="#64748B"
             android:gravity="center"

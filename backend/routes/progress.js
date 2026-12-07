@@ -1,6 +1,7 @@
 const express = require("express");
 const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
+const constants = require("../config/constants");
 
 const router = express.Router();
 
@@ -38,7 +39,7 @@ async function resetExpiredSessions(connection, studentId, courseId) {
                 started_at = NOW(),
                 deadline_at = DATE_ADD(
                     NOW(),
-                    INTERVAL 7 DAY
+                    INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
                 ),
                 completed_at = NULL,
                 status = 'active',
@@ -165,7 +166,7 @@ router.post("/take-course/:courseId", authMiddleware, async (req, res) => {
                         NOW(),
                         DATE_ADD(
                             NOW(),
-                            INTERVAL 7 DAY
+                            INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
                         ),
                         NULL,
                         'active',

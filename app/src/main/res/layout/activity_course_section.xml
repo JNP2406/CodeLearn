@@ -232,12 +232,13 @@
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/tvQuizQuestionsNumber"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="10 questions · pass at 75"
+                        android:text="Session Test"
                         android:textColor="#64748B"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
 
                 </LinearLayout>
 

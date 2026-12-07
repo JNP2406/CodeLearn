@@ -156,7 +156,7 @@ class QuizActivity : AppCompatActivity() {
                 tvSessionName.text = "$courseName · Session ${response.session.session_number}"
 
                 tvQuizInfo.text =
-                    "${response.total_questions} questions · Minimum 8 correct to pass"
+                    "${response.total_questions} questions"
 
                 showQuestions(response.questions)
 
@@ -230,7 +230,7 @@ class QuizActivity : AppCompatActivity() {
 
                     AlertDialog.Builder(this)
                         .setTitle("Keep Trying")
-                        .setMessage("Score: ${response.score}\n" + "${response.correct_answers} of ${response.total_questions} correct\n\n" + "You need at least 8 correct answers to pass.")
+                        .setMessage("Score: ${response.score}\n" + "${response.correct_answers} of ${response.total_questions} correct\n\nYou need to score at least 75 to pass.")
                         .setPositiveButton("Try Again", null)
                         .show()
                 }

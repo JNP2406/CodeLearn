@@ -22,6 +22,7 @@ import com.example.codelearn.util.ActivityConfig
 import com.example.codelearn.viewmodel.CourseViewModel
 import com.example.codelearn.viewmodel.MaterialViewModel
 import com.example.codelearn.viewmodel.ProgressViewModel
+import com.example.codelearn.viewmodel.QuizViewModel
 import com.google.android.material.card.MaterialCardView
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -34,6 +35,8 @@ class CourseSectionActivity : AppCompatActivity() {
     private val progressViewModel: ProgressViewModel by viewModels()
 
     private val materialViewModel: MaterialViewModel by viewModels()
+
+    private val quizViewModel: QuizViewModel by viewModels()
 
     private lateinit var sessionManager: SessionManager
 
@@ -54,6 +57,8 @@ class CourseSectionActivity : AppCompatActivity() {
     private lateinit var materialContainer: LinearLayout
 
     private lateinit var cardSessionTest: MaterialCardView
+
+    private lateinit var tvQuizQuestionsNumber: TextView
 
     private lateinit var cardFinalProject: MaterialCardView
 
@@ -122,6 +127,8 @@ class CourseSectionActivity : AppCompatActivity() {
 
         cardSessionTest = findViewById(R.id.cardSessionTest)
 
+        tvQuizQuestionsNumber = findViewById(R.id.tvQuizQuestionsNumber)
+
         cardFinalProject = findViewById(R.id.cardFinalProject)
     }
 
@@ -166,7 +173,7 @@ class CourseSectionActivity : AppCompatActivity() {
 
             val session = selectedSession
 
-            if (session == null || session.session_number != 5) {
+            if (session == null || !isFinalProjectSession(session)) {
 
                 return@setOnClickListener
             }
@@ -238,6 +245,29 @@ class CourseSectionActivity : AppCompatActivity() {
                 materialContainer.removeAllViews()
 
                 addEmptyMaterialMessage("No materials available yet.")
+            }
+        }
+
+        quizViewModel.quiz.observe(this) { result ->
+
+            result.onSuccess { response ->
+
+                val sessionNum = selectedSession?.session_number ?: response.session.session_number
+
+                val progress = getProgressForSession(sessionNum)
+
+                if (progress?.status == "passed") {
+
+                    tvQuizQuestionsNumber.text = "Test Passed"
+
+                    tvQuizQuestionsNumber.setTextColor(Color.parseColor("#15803D"))
+
+                } else {
+
+                    tvQuizQuestionsNumber.text = "${response.total_questions} questions"
+
+                    tvQuizQuestionsNumber.setTextColor(Color.parseColor("#64748B"))
+                }
             }
         }
     }
@@ -333,7 +363,28 @@ class CourseSectionActivity : AppCompatActivity() {
 
         materialViewModel.loadSessionMaterials(session.id)
 
-        cardFinalProject.visibility = if (session.session_number == 5) {
+        val progress = getProgressForSession(session.session_number)
+
+        if (progress?.status == "passed") {
+
+            tvQuizQuestionsNumber.text = "Test Passed"
+
+            tvQuizQuestionsNumber.setTextColor(Color.parseColor("#15803D"))
+
+        } else {
+
+            tvQuizQuestionsNumber.text = "Loading test..."
+
+            tvQuizQuestionsNumber.setTextColor(Color.parseColor("#64748B"))
+
+            val token = sessionManager.getToken()
+
+            if (!token.isNullOrEmpty()) {
+                quizViewModel.loadQuiz(token, session.id)
+            }
+        }
+
+        cardFinalProject.visibility = if (isFinalProjectSession(session)) {
 
             View.VISIBLE
 
@@ -341,6 +392,11 @@ class CourseSectionActivity : AppCompatActivity() {
 
             View.GONE
         }
+    }
+
+    private fun isFinalProjectSession(session: SessionResponse): Boolean {
+        val totalSessions = currentCourse?.total_sessions ?: currentCourse?.sessions?.size ?: 5
+        return session.session_number == totalSessions
     }
 
     private fun showSessionDates(session: SessionResponse) {

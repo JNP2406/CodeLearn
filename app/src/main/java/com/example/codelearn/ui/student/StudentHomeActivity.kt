@@ -1,14 +1,27 @@
 package com.example.codelearn.ui.student
 
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import coil.load
 import com.example.codelearn.R
 import com.example.codelearn.data.local.SessionManager
+import com.example.codelearn.data.remote.ApiClient
+import com.example.codelearn.data.remote.CourseResponse
 import com.example.codelearn.util.ActivityConfig
+import com.example.codelearn.util.CourseVisualHelper
 import com.example.codelearn.util.NotificationBadgeHelper
 import com.example.codelearn.viewmodel.CourseViewModel
 
@@ -18,6 +31,8 @@ class StudentHomeActivity : AppCompatActivity() {
 
     private lateinit var sessionManager: SessionManager
 
+    private var allCourses: List<CourseResponse> = emptyList()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -26,7 +41,7 @@ class StudentHomeActivity : AppCompatActivity() {
 
         sessionManager = SessionManager(this)
 
-        setupCourseClicks()
+        setupSearch()
         setupNavigation()
         setupNotification()
         setupObservers()
@@ -42,7 +57,24 @@ class StudentHomeActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupSearch() {
+        val etSearch = findViewById<EditText>(R.id.etSearchCourses)
+        etSearch?.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                filterAndRenderCourses(s.toString())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+    }
+
     private fun setupObservers() {
+        viewModel.courses.observe(this) { courses ->
+            allCourses = courses ?: emptyList()
+            val query = findViewById<EditText>(R.id.etSearchCourses)?.text?.toString() ?: ""
+            filterAndRenderCourses(query)
+        }
+
         viewModel.errorMessage.observe(this) { message ->
             if (!message.isNullOrEmpty()) {
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -50,34 +82,138 @@ class StudentHomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupCourseClicks() {
-        findViewById<View>(R.id.coursePython).setOnClickListener {
-            openCourse(1)
+    private fun filterAndRenderCourses(query: String) {
+        val cleanQuery = query.trim().lowercase()
+        val filtered = if (cleanQuery.isEmpty()) {
+            allCourses
+        } else {
+            allCourses.filter {
+                it.name.lowercase().contains(cleanQuery) ||
+                        (it.description?.lowercase()?.contains(cleanQuery) == true) ||
+                        it.category.lowercase().contains(cleanQuery)
+            }
+        }
+        renderCourses(filtered)
+    }
+
+    private fun renderCourses(courses: List<CourseResponse>) {
+        val basicContainer = findViewById<LinearLayout>(R.id.basicCoursesContainer)
+        val advancedContainer = findViewById<LinearLayout>(R.id.advancedCoursesContainer)
+
+        basicContainer?.removeAllViews()
+        advancedContainer?.removeAllViews()
+
+        val basicList = courses.filter { it.category == "basic" }
+        val advancedList = courses.filter { it.category == "advanced" }
+
+        basicList.forEach { course ->
+            basicContainer?.addView(createBasicCourseView(course))
         }
 
-        findViewById<View>(R.id.courseC).setOnClickListener {
-            openCourse(2)
+        advancedList.forEach { course ->
+            advancedContainer?.addView(createAdvancedCourseView(course))
+        }
+    }
+
+    private fun createBasicCourseView(course: CourseResponse): View {
+        val itemLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                dpToPx(76),
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dpToPx(12)
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openCourse(course.id) }
         }
 
-        findViewById<View>(R.id.courseJava).setOnClickListener {
-            openCourse(3)
+        val badge = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dpToPx(64), dpToPx(64))
+            gravity = Gravity.CENTER
+            text = CourseVisualHelper.getCourseInitial(course.name)
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(
+                if (course.name.lowercase().contains("javascript")) Color.parseColor("#0F172A")
+                else Color.WHITE
+            )
+            setBackgroundResource(CourseVisualHelper.getCourseBgDrawableRes(course.name))
         }
 
-        findViewById<View>(R.id.courseJavaScript).setOnClickListener {
-            openCourse(4)
+        val title = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dpToPx(8)
+            }
+            text = course.name
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            gravity = Gravity.CENTER
         }
 
-        findViewById<View>(R.id.bannerDataStructures).setOnClickListener {
-            openCourse(5)
+        itemLayout.addView(badge)
+        itemLayout.addView(title)
+        return itemLayout
+    }
+
+    private fun createAdvancedCourseView(course: CourseResponse): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dpToPx(24)
+            }
         }
 
-        findViewById<View>(R.id.bannerOop).setOnClickListener {
-            openCourse(6)
+        val title = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            text = course.name
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
         }
 
-        findViewById<View>(R.id.bannerCompBio).setOnClickListener {
-            openCourse(7)
+        val banner = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dpToPx(150)
+            ).apply {
+                topMargin = dpToPx(10)
+            }
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = course.name
+
+            if (!course.image_url.isNullOrBlank()) {
+                val fullUrl = if (course.image_url.startsWith("http")) course.image_url
+                else "${ApiClient.BASE_URL}${course.image_url}"
+                load(fullUrl) {
+                    crossfade(true)
+                    error(CourseVisualHelper.getCourseBannerDrawableRes(course.name))
+                }
+            } else {
+                setImageResource(CourseVisualHelper.getCourseBannerDrawableRes(course.name))
+            }
+
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openCourse(course.id) }
         }
+
+        card.addView(title)
+        card.addView(banner)
+        return card
     }
 
     private fun setupNavigation() {
@@ -106,9 +242,11 @@ class StudentHomeActivity : AppCompatActivity() {
 
     private fun openCourse(courseId: Int) {
         val intent = Intent(this, CourseDetailActivity::class.java)
-
         intent.putExtra("COURSE_ID", courseId)
-
         startActivity(intent)
+    }
+
+    private fun dpToPx(dp: Int): Int {
+        return (dp * resources.displayMetrics.density).toInt()
     }
 }

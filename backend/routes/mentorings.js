@@ -1,6 +1,7 @@
 const express = require("express");
 const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
+const constants = require("../config/constants");
 
 const router = express.Router();
 
@@ -206,9 +207,10 @@ router.get("/student/mentors", authMiddleware, async (req, res) => {
                         u.campus,
                         u.profile_image,
                         u.cover_image
-                    HAVING active_mentees < 3
+                    HAVING active_mentees < ?
                     ORDER BY u.name ASC
                     `,
+      [constants.MAX_ACTIVE_MENTEES],
     );
 
     const mentorIds = mentors.map((mentor) => mentor.id);
@@ -306,11 +308,31 @@ router.post("/student/requests", authMiddleware, async (req, res) => {
       });
     }
 
+    const [courseRows] = await db.query(
+      `
+                    SELECT
+                        id,
+                        name,
+                        total_sessions
+                    FROM courses
+                    WHERE id = ?
+                    `,
+      [courseId],
+    );
+
+    if (courseRows.length === 0) {
+      return res.status(404).json({
+        message: "Course not found",
+      });
+    }
+
+    const totalSessions = courseRows[0].total_sessions || 5;
+
     if (
       fromSession < 1 ||
-      fromSession > 5 ||
+      fromSession > totalSessions ||
       toSession < 1 ||
-      toSession > 5 ||
+      toSession > totalSessions ||
       toSession < fromSession
     ) {
       return res.status(400).json({
@@ -333,23 +355,6 @@ router.post("/student/requests", authMiddleware, async (req, res) => {
     if (mentorRows.length === 0) {
       return res.status(404).json({
         message: "Mentor not found",
-      });
-    }
-
-    const [courseRows] = await db.query(
-      `
-                    SELECT
-                        id,
-                        name
-                    FROM courses
-                    WHERE id = ?
-                    `,
-      [courseId],
-    );
-
-    if (courseRows.length === 0) {
-      return res.status(404).json({
-        message: "Course not found",
       });
     }
 
@@ -379,9 +384,9 @@ router.post("/student/requests", authMiddleware, async (req, res) => {
       [mentorId],
     );
 
-    if (Number(activeMentorings[0].total) >= 3) {
+    if (Number(activeMentorings[0].total) >= constants.MAX_ACTIVE_MENTEES) {
       return res.status(400).json({
-        message: "Mentor already has 3 active mentees",
+        message: `Mentor already has ${constants.MAX_ACTIVE_MENTEES} active mentees`,
       });
     }
 
@@ -636,7 +641,7 @@ router.get("/mentor/dashboard", authMiddleware, async (req, res) => {
     return res.status(200).json({
       active_count: activeMentorings.length,
 
-      max_active: 3,
+      max_active: constants.MAX_ACTIVE_MENTEES,
 
       active_mentorings: activeMentorings,
 
@@ -777,11 +782,11 @@ router.patch(
         [mentorId],
       );
 
-      if (Number(activeRows[0].total) >= 3) {
+      if (Number(activeRows[0].total) >= constants.MAX_ACTIVE_MENTEES) {
         await connection.rollback();
 
         return res.status(400).json({
-          message: "You already have 3 active mentees",
+          message: `You already have ${constants.MAX_ACTIVE_MENTEES} active mentees`,
         });
       }
 
@@ -791,10 +796,10 @@ router.patch(
 
       const sessionCount = toSession - fromSession + 1;
 
-      let mentoringDays = sessionCount * 7;
+      let mentoringDays = sessionCount * constants.DAYS_PER_SESSION;
 
       if (request.include_final_project === 1) {
-        mentoringDays += 7;
+        mentoringDays += constants.DAYS_PER_SESSION;
       }
 
       const deadline = new Date();

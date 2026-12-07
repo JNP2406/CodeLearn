@@ -20,11 +20,13 @@ import coil.load
 import com.example.codelearn.R
 import com.example.codelearn.data.local.SessionManager
 import com.example.codelearn.data.remote.ApiClient
+import com.example.codelearn.data.remote.CourseResponse
 import com.example.codelearn.model.ProfileSpecialization
 import com.example.codelearn.model.ProfileUser
 import com.example.codelearn.ui.auth.SignInActivity
 import com.example.codelearn.util.ActivityConfig
 import com.example.codelearn.util.AvatarHelper
+import com.example.codelearn.viewmodel.CourseViewModel
 import com.example.codelearn.viewmodel.ProfileViewModel
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -33,12 +35,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class MentorProfileActivity : AppCompatActivity() {
 
     private val viewModel: ProfileViewModel by viewModels()
+    private val courseViewModel: CourseViewModel by viewModels()
 
     private lateinit var sessionManager: SessionManager
 
     private var currentProfile: ProfileUser? = null
-
     private var currentSpecializations: List<ProfileSpecialization> = emptyList()
+    private var allCourses: List<CourseResponse> = emptyList()
 
     private var pendingUploadType: String? = null
 
@@ -70,6 +73,7 @@ class MentorProfileActivity : AppCompatActivity() {
         setupNavigation()
 
         viewModel.loadProfile(token)
+        courseViewModel.loadCourses()
     }
 
     override fun onResume() {
@@ -77,26 +81,28 @@ class MentorProfileActivity : AppCompatActivity() {
 
         if (::sessionManager.isInitialized && token.isNotEmpty()) {
             viewModel.loadProfile(token)
+            courseViewModel.loadCourses()
         }
     }
 
     private fun setupObservers() {
         viewModel.profile.observe(this) {
             currentProfile = it
-
             renderProfile(it)
         }
 
         viewModel.specializations.observe(this) {
             currentSpecializations = it
-
             renderSpecializations(it)
+        }
+
+        courseViewModel.courses.observe(this) { courses ->
+            allCourses = courses ?: emptyList()
         }
 
         viewModel.message.observe(this) {
             if (!it.isNullOrBlank()) {
                 Toast.makeText(this, it, Toast.LENGTH_SHORT).show()
-
                 viewModel.clearMessage()
             }
         }
@@ -122,20 +128,17 @@ class MentorProfileActivity : AppCompatActivity() {
     private fun setupNavigation() {
         findViewById<View>(R.id.navChats).setOnClickListener {
             startActivity(Intent(this, MentorChatsActivity::class.java))
-
             finish()
         }
 
         findViewById<View>(R.id.navCalendar).setOnClickListener {
             startActivity(Intent(this, MentorCalendarActivity::class.java))
-
             finish()
         }
     }
 
     private fun renderProfile(profile: ProfileUser) {
         findViewById<TextView>(R.id.tvName).text = profile.name ?: "Mentor"
-
         findViewById<TextView>(R.id.tvCampus).text = profile.campus ?: "No campus"
 
         AvatarHelper.show(
@@ -159,38 +162,27 @@ class MentorProfileActivity : AppCompatActivity() {
 
     private fun renderSpecializations(specializations: List<ProfileSpecialization>) {
         val container = findViewById<LinearLayout>(R.id.specializationContainer)
-
         container.removeAllViews()
 
         if (specializations.isEmpty()) {
             val empty = TextView(this)
-
             empty.text = "No specialization"
-
             empty.setTextColor(android.graphics.Color.GRAY)
-
             container.addView(empty)
-
             return
         }
 
         specializations.forEach {
             val tag = TextView(this)
-
             tag.text = it.course_name
-
             tag.setTextColor(android.graphics.Color.parseColor("#2F6FED"))
-
             tag.setBackgroundResource(R.drawable.bg_role_badge)
-
             tag.setPadding(dp(10), dp(5), dp(10), dp(5))
 
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             )
-
             params.marginEnd = dp(8)
-
             tag.layoutParams = params
 
             container.addView(tag)
@@ -199,44 +191,51 @@ class MentorProfileActivity : AppCompatActivity() {
 
     private fun showEditDialog() {
         val dialog = Dialog(this)
-
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_edit_mentor_profile, null)
-
         dialog.setContentView(view)
 
         val etName = view.findViewById<EditText>(R.id.etName)
-
         val etCampus = view.findViewById<EditText>(R.id.etCampus)
 
         etName.setText(currentProfile?.name ?: sessionManager.getName() ?: "")
-
         etCampus.setText(currentProfile?.campus ?: sessionManager.getCampus() ?: "")
 
-        val checkboxes = mapOf(
-            1 to view.findViewById<CheckBox>(R.id.checkPython),
-            2 to view.findViewById<CheckBox>(R.id.checkC),
-            3 to view.findViewById<CheckBox>(R.id.checkJava),
-            4 to view.findViewById<CheckBox>(R.id.checkJavaScript),
-            5 to view.findViewById<CheckBox>(R.id.checkDataStructures),
-            6 to view.findViewById<CheckBox>(R.id.checkOop),
-            7 to view.findViewById<CheckBox>(R.id.checkCompBio)
-        )
+        val checkboxContainer = view.findViewById<LinearLayout>(R.id.specializationCheckboxContainer)
+        checkboxContainer.removeAllViews()
 
-        currentSpecializations.forEach {
-            checkboxes[it.course_id]?.isChecked = true
+        val coursesToDisplay = if (allCourses.isNotEmpty()) {
+            allCourses
+        } else {
+            currentSpecializations.map {
+                CourseResponse(
+                    id = it.course_id,
+                    name = it.course_name ?: "Course",
+                    category = "basic",
+                    description = null,
+                    total_sessions = 5,
+                    image_url = null
+                )
+            }
+        }
+
+        coursesToDisplay.forEach { course ->
+            val checkBox = CheckBox(this).apply {
+                text = course.name
+                tag = course.id
+                isChecked = currentSpecializations.any { it.course_id == course.id }
+            }
+            checkboxContainer.addView(checkBox)
         }
 
         view.findViewById<View>(R.id.btnChangePhoto).setOnClickListener {
             pendingUploadType = "profile"
-
             imagePicker.launch("image/*")
         }
 
         view.findViewById<View>(R.id.btnChangeCover).setOnClickListener {
             pendingUploadType = "cover"
-
             imagePicker.launch("image/*")
         }
 
@@ -246,21 +245,19 @@ class MentorProfileActivity : AppCompatActivity() {
 
         view.findViewById<View>(R.id.btnSave).setOnClickListener {
             val name = etName.text.toString().trim()
-
             val campus = etCampus.text.toString().trim()
 
             if (name.isBlank()) {
                 Toast.makeText(this, "Name is required", Toast.LENGTH_SHORT).show()
-
                 return@setOnClickListener
             }
 
-            val selectedCourseIds = checkboxes.filter {
-                it.value.isChecked
-            }.keys.toList()
+            val selectedCourseIds = (0 until checkboxContainer.childCount).mapNotNull { index ->
+                val cb = checkboxContainer.getChildAt(index) as? CheckBox
+                if (cb?.isChecked == true) cb.tag as? Int else null
+            }
 
             viewModel.updateProfile(token, name, campus)
-
             viewModel.updateSpecializations(token, selectedCourseIds)
 
             dialog.dismiss()
@@ -282,12 +279,9 @@ class MentorProfileActivity : AppCompatActivity() {
         } ?: return
 
         val mimeType = contentResolver.getType(uri) ?: "image/jpeg"
-
         val extension = when (mimeType) {
             "image/png" -> "png"
-
             "image/webp" -> "webp"
-
             else -> "jpg"
         }
 
@@ -295,13 +289,10 @@ class MentorProfileActivity : AppCompatActivity() {
 
         if (pendingUploadType == "profile") {
             val imageView = findViewById<ImageView>(R.id.ivProfile)
-
             val initialView = findViewById<TextView>(R.id.tvProfileInitial)
 
             imageView.visibility = View.VISIBLE
-
             initialView.visibility = View.GONE
-
             imageView.load(uri)
 
             val part = MultipartBody.Part.createFormData(
@@ -330,11 +321,8 @@ class MentorProfileActivity : AppCompatActivity() {
 
     private fun openSignIn() {
         val intent = Intent(this, SignInActivity::class.java)
-
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-
         startActivity(intent)
-
         finish()
     }
 
