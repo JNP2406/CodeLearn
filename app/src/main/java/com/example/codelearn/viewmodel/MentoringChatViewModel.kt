@@ -13,6 +13,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.net.URI
+import android.content.Context
+import android.net.Uri
+import com.example.codelearn.util.ChatMediaFileHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class MentoringChatViewModel : ViewModel() {
 
@@ -259,6 +265,140 @@ class MentoringChatViewModel : ViewModel() {
                     loadMessages()
                 }
             } finally {
+                if (version == conversationVersion) {
+                    _isSending.value = false
+                }
+            }
+        }
+    }
+
+    fun sendMedia(
+        context: Context,
+        uri: Uri,
+        mimeType: String
+    ) {
+        if (_isSending.value == true) {
+            return
+        }
+
+        if (_canChat.value != true) {
+            _message.value = "Chat is not available"
+            return
+        }
+
+        val token = currentToken
+        val mentoringId = currentMentoringId
+        val version = conversationVersion
+        val appContext = context.applicationContext
+
+        if (token.isBlank() || mentoringId <= 0) {
+            return
+        }
+
+        _isSending.value = true
+
+        viewModelScope.launch {
+            var preparedMedia: ChatMediaFileHelper.PreparedMedia? = null
+            var uploadStarted = false
+
+            try {
+                val media = ChatMediaFileHelper.prepare(
+                    context = appContext,
+                    uri = uri,
+                    mimeType = mimeType
+                )
+
+                preparedMedia = media
+
+                if (version != conversationVersion) {
+                    return@launch
+                }
+
+                if (_canChat.value != true) {
+                    _message.value = "Chat is not available"
+                    return@launch
+                }
+
+                uploadStarted = true
+
+                val response = chatRepository.sendMedia(
+                    token = token,
+                    mentoringId = mentoringId,
+                    media = media.toMultipart()
+                )
+
+                if (version != conversationVersion) {
+                    return@launch
+                }
+
+                if (response.isSuccessful) {
+                    val body = response.body()
+
+                    if (body != null) {
+                        mergeMessages(listOf(body.data))
+                    } else {
+                        _message.value = "Media response is unavailable"
+                        loadMessages()
+                    }
+                } else {
+                    when (response.code()) {
+                        400 -> {
+                            _message.value = "Invalid media upload"
+                        }
+
+                        401 -> {
+                            _canChat.value = null
+                            _message.value = "Session expired. Please log in again."
+                        }
+
+                        403 -> {
+                            _canChat.value = false
+                            _message.value = "This mentoring has ended. Chat is read-only."
+                            loadMessages()
+                        }
+
+                        404 -> {
+                            _canChat.value = null
+                            _message.value = "Mentoring not found"
+                        }
+
+                        413 -> {
+                            _message.value = if (media.mediaType == "image") {
+                                "Image cannot exceed 10 MB"
+                            } else {
+                                "Video cannot exceed 50 MB"
+                            }
+                        }
+
+                        415 -> {
+                            _message.value = "Unsupported or invalid media file"
+                        }
+
+                        else -> {
+                            _message.value = "Failed to send media. Check chat history before retrying."
+                            loadMessages()
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (version == conversationVersion) {
+                    _message.value = if (uploadStarted) {
+                        "Unable to confirm media delivery. Check chat history before retrying."
+                    } else {
+                        e.message ?: "Failed to prepare media"
+                    }
+
+                    if (uploadStarted) {
+                        loadMessages()
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    preparedMedia?.cleanup()
+                }
+
                 if (version == conversationVersion) {
                     _isSending.value = false
                 }

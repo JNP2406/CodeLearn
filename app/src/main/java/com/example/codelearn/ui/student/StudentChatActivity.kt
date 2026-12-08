@@ -13,6 +13,8 @@ import com.example.codelearn.util.ActivityConfig
 import com.example.codelearn.util.AvatarHelper
 import com.example.codelearn.util.ChatUiHelper
 import com.example.codelearn.viewmodel.MentoringChatViewModel
+import com.example.codelearn.util.ChatAttachmentHelper
+import com.example.codelearn.util.ChatMediaPreviewHelper
 
 class StudentChatActivity : AppCompatActivity() {
 
@@ -20,6 +22,8 @@ class StudentChatActivity : AppCompatActivity() {
 
     private lateinit var sessionManager: SessionManager
     private lateinit var chatUiHelper: ChatUiHelper
+    private lateinit var attachmentHelper: ChatAttachmentHelper
+    private lateinit var mediaPreviewHelper: ChatMediaPreviewHelper
 
     private var mentoringId: Int = -1
     private var courseId: Int = -1
@@ -40,10 +44,31 @@ class StudentChatActivity : AppCompatActivity() {
         setupHeader()
         setupClicks()
 
+        mediaPreviewHelper = ChatMediaPreviewHelper(this)
+
+        attachmentHelper = ChatAttachmentHelper(this) { uri, mimeType, mediaType ->
+            if (viewModel.isSending.value != true) {
+                mediaPreviewHelper.show(
+                    uri = uri,
+                    mimeType = mimeType,
+                    mediaType = mediaType
+                ) { selectedUri, selectedMimeType ->
+                    viewModel.sendMedia(
+                        context = this,
+                        uri = selectedUri,
+                        mimeType = selectedMimeType
+                    )
+                }
+            }
+        }
+
         chatUiHelper = ChatUiHelper(
             activity = this,
             viewModel = viewModel,
-            currentUserId = sessionManager.getUserId()
+            currentUserId = sessionManager.getUserId(),
+            onAttachmentClick = {
+                attachmentHelper.showOptions()
+            }
         )
 
         chatUiHelper.setup()
@@ -61,6 +86,14 @@ class StudentChatActivity : AppCompatActivity() {
         viewModel.stopChat()
 
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (::mediaPreviewHelper.isInitialized) {
+            mediaPreviewHelper.dismiss()
+        }
+
+        super.onDestroy()
     }
 
     private fun readIntent() {

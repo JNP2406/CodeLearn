@@ -210,6 +210,14 @@ interface ApiService {
         @Path("mentoringId") mentoringId: Int,
         @Body request: SendChatMessageRequest
     ): Response<SendChatMessageResponse>
+
+    @Multipart
+    @POST("api/messages/{mentoringId}/media")
+    suspend fun sendChatMedia(
+        @Header("Authorization") token: String,
+        @Path("mentoringId") mentoringId: Int,
+        @Part media: MultipartBody.Part
+    ): Response<SendChatMessageResponse>
 }
 
 data class HealthResponse(val message: String)

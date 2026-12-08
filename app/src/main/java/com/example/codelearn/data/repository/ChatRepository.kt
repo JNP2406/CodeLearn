@@ -2,10 +2,12 @@ package com.example.codelearn.data.repository
 
 import com.example.codelearn.data.remote.ApiClient
 import com.example.codelearn.model.SendChatMessageRequest
+import okhttp3.MultipartBody
 
 class ChatRepository {
 
     private val api = ApiClient.apiService
+    private val mediaApi = ApiClient.mediaApiService
 
     suspend fun getMessages(
         token: String,
@@ -27,5 +29,15 @@ class ChatRepository {
             message_type = messageType,
             message_text = messageText
         )
+    )
+
+    suspend fun sendMedia(
+        token: String,
+        mentoringId: Int,
+        media: MultipartBody.Part
+    ) = mediaApi.sendChatMedia(
+        "Bearer $token",
+        mentoringId,
+        media
     )
 }
