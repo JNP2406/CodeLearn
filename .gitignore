@@ -19,3 +19,5 @@ backend/node_modules/
 app/build/
 
 /backend/uploads/mentor-certificates/
+
+/backend/private_uploads/

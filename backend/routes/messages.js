@@ -2,7 +2,11 @@ const express = require("express");
 const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
 const { syncMentoringStatuses } = require("./mentorings");
-
+const {
+  chatMediaUpload,
+  removeMedia,
+  mediaRoot,
+} = require("../middleware/chatMediaUpload");
 const router = express.Router();
 
 async function getMentoring(mentoringId, userId) {
@@ -35,6 +39,64 @@ async function getMentoring(mentoringId, userId) {
   );
 
   return rows[0] || null;
+}
+
+async function authorizeMediaUpload(req, res, next) {
+  try {
+    const mentoringId = Number(req.params.mentoringId);
+    const userId = req.user.id;
+
+    if (
+      !Number.isSafeInteger(mentoringId) ||
+      mentoringId <= 0
+    ) {
+      return res.status(400).json({
+        message: "Invalid mentoring ID",
+      });
+    }
+
+    const existingMentoring = await getMentoring(
+      mentoringId,
+      userId,
+    );
+
+    if (!existingMentoring) {
+      return res.status(404).json({
+        message: "Mentoring not found",
+      });
+    }
+
+    await syncMentoringStatuses();
+
+    const mentoring = await getMentoring(
+      mentoringId,
+      userId,
+    );
+
+    if (!mentoring) {
+      return res.status(404).json({
+        message: "Mentoring not found",
+      });
+    }
+
+    if (!mentoring.can_chat) {
+      return res.status(403).json({
+        message:
+          "This mentoring has ended. Chat is read-only.",
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error(
+      "Media authorization error:",
+      error,
+    );
+
+    return res.status(500).json({
+      message: "Failed to authorize media upload",
+    });
+  }
 }
 
 router.get("/:mentoringId", authMiddleware, async (req, res) => {
@@ -251,5 +313,274 @@ router.post("/:mentoringId", authMiddleware, async (req, res) => {
     });
   }
 });
+
+router.post(
+  "/:mentoringId/media",
+  authMiddleware,
+  authorizeMediaUpload,
+  chatMediaUpload,
+  async (req, res) => {
+    const media = req.chatMedia;
+    let saved = false;
+
+    try {
+      const mentoringId = Number(
+        req.params.mentoringId,
+      );
+
+      const userId = req.user.id;
+
+      await syncMentoringStatuses();
+
+      const mentoring = await getMentoring(
+        mentoringId,
+        userId,
+      );
+
+      if (!mentoring) {
+        return res.status(404).json({
+          message: "Mentoring not found",
+        });
+      }
+
+      if (!mentoring.can_chat) {
+        return res.status(403).json({
+          message:
+            "This mentoring has ended. Chat is read-only.",
+        });
+      }
+
+      const directory =
+        media.type === "image"
+          ? "images"
+          : "videos";
+
+      const mediaUrl =
+        `${directory}/${media.filename}`;
+
+      const [result] = await db.query(
+        `
+        INSERT INTO messages (
+            mentoring_id,
+            sender_id,
+            message_type,
+            message_text,
+            media_url
+        )
+        SELECT
+            id,
+            ?,
+            ?,
+            NULL,
+            ?
+        FROM mentorings
+        WHERE id = ?
+        AND (student_id = ? OR mentor_id = ?)
+        AND status = 'active'
+        AND deadline_at >= NOW()
+        `,
+        [
+          userId,
+          media.type,
+          mediaUrl,
+          mentoringId,
+          userId,
+          userId,
+        ],
+      );
+
+      if (result.affectedRows === 0) {
+        return res.status(403).json({
+          message:
+            "This mentoring has ended. Chat is read-only.",
+        });
+      }
+
+      saved = true;
+
+      const [messages] = await db.query(
+        `
+        SELECT
+            m.id,
+            m.mentoring_id,
+            m.sender_id,
+            u.name AS sender_name,
+            m.message_type,
+            m.message_text,
+            m.media_url,
+            m.sent_at
+        FROM messages m
+        JOIN users u ON u.id = m.sender_id
+        WHERE m.id = ?
+        LIMIT 1
+        `,
+        [result.insertId],
+      );
+
+      const savedMessage = messages[0];
+
+      if (!savedMessage) {
+        return res.status(500).json({
+          message: "Failed to retrieve saved media message",
+        });
+      }
+
+      const io = req.app.get("io");
+
+      if (io) {
+        io.to(`mentoring:${mentoringId}`).emit(
+          "new_message",
+          savedMessage,
+        );
+      }
+
+      return res.status(201).json({
+        message: "Media sent successfully",
+        data: savedMessage,
+      });
+    } catch (error) {
+      console.error(
+        "Send media message error:",
+        error,
+      );
+
+      return res.status(500).json({
+        message: "Failed to send media message",
+      });
+    } finally {
+      if (!saved) {
+        await removeMedia(media?.path);
+      }
+    }
+  },
+);
+
+router.get(
+  "/media/:messageId",
+  authMiddleware,
+  async (req, res) => {
+    try {
+      const messageId = Number(req.params.messageId);
+      const userId = req.user.id;
+
+      if (
+        !Number.isSafeInteger(messageId) ||
+        messageId <= 0
+      ) {
+        return res.status(400).json({
+          message: "Invalid message ID",
+        });
+      }
+
+      const [rows] = await db.query(
+        `
+        SELECT
+            m.id,
+            m.message_type,
+            m.media_url
+        FROM messages m
+        JOIN mentorings mt
+            ON mt.id = m.mentoring_id
+        WHERE m.id = ?
+        AND (
+            mt.student_id = ?
+            OR mt.mentor_id = ?
+        )
+        AND m.message_type IN ('image', 'video')
+        AND m.media_url IS NOT NULL
+        LIMIT 1
+        `,
+        [messageId, userId, userId],
+      );
+
+      const media = rows[0];
+
+      if (!media) {
+        return res.status(404).json({
+          message: "Media not found",
+        });
+      }
+
+      const imagePattern =
+        /^images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
+
+      const videoPattern =
+        /^videos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.mp4$/;
+
+      const validPath =
+        media.message_type === "image"
+          ? imagePattern.test(media.media_url)
+          : videoPattern.test(media.media_url);
+
+      if (!validPath) {
+        return res.status(404).json({
+          message: "Media not found",
+        });
+      }
+
+      res.sendFile(
+        media.media_url,
+        {
+          root: mediaRoot,
+          dotfiles: "deny",
+          acceptRanges: true,
+          cacheControl: false,
+          lastModified: false,
+          headers: {
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+          },
+        },
+        (error) => {
+          if (!error) return;
+
+          if (res.headersSent) {
+            res.destroy();
+            return;
+          }
+
+          if (res.destroyed) return;
+
+          const status =
+            error.statusCode || error.status;
+
+          if (
+            status === 404 ||
+            error.code === "ENOENT"
+          ) {
+            return res.status(404).json({
+              message: "Media file not found",
+            });
+          }
+
+          if (status === 416) {
+            return res.status(416).json({
+              message: "Invalid media range",
+            });
+          }
+
+          console.error(
+            "Media delivery error:",
+            error,
+          );
+
+          return res.status(500).json({
+            message: "Failed to load media",
+          });
+        },
+      );
+    } catch (error) {
+      console.error(
+        "Load media error:",
+        error,
+      );
+
+      return res.status(500).json({
+        message: "Failed to load media",
+      });
+    }
+  },
+);
 
 module.exports = router;
