@@ -16,11 +16,16 @@ const notificationRoutes = require("./routes/notifications");
 const mentorCertificateRoutes = require("./routes/mentorCertificates");
 const messageRoutes = require("./routes/messages");
 const initializeChatSocket = require("./socket/chatSocket");
+const { syncMentoringStatuses } = require("./utils/mentoringLifecycle");
 
 const app = express();
 const server = http.createServer(app);
 const io = initializeChatSocket(server);
+
 const PORT = 3001;
+const LIFECYCLE_SYNC_INTERVAL_MS = 30000;
+
+let lifecycleSyncRunning = false;
 
 app.set("io", io);
 
@@ -69,7 +74,63 @@ app.get("/api/health", async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`CodeLearn API running on http://localhost:${PORT}`);
-  console.log("Socket.IO real-time chat is ready");
-});
+async function runPeriodicLifecycleSync() {
+  if (lifecycleSyncRunning) {
+    console.log(
+      "[Lifecycle] Synchronization skipped: previous process still running",
+    );
+    return;
+  }
+
+  lifecycleSyncRunning = true;
+
+  try {
+    const changed = await syncMentoringStatuses();
+
+    console.log(
+      `[Lifecycle] ${new Date().toISOString()} - Periodic synchronization completed: ${changed} mentoring(s) updated`,
+    );
+  } catch (error) {
+    console.error(
+      "[Lifecycle] Periodic synchronization failed:",
+      error,
+    );
+  } finally {
+    lifecycleSyncRunning = false;
+  }
+}
+
+function startPeriodicLifecycleSync() {
+  setInterval(
+    runPeriodicLifecycleSync,
+    LIFECYCLE_SYNC_INTERVAL_MS,
+  );
+
+  console.log(
+    "Periodic lifecycle synchronization enabled (every 30 seconds)",
+  );
+}
+
+async function startServer() {
+  try {
+    console.log("Starting mentoring lifecycle synchronization...");
+
+    const changed = await syncMentoringStatuses();
+
+    console.log(
+      `Startup lifecycle synchronization completed: ${changed} mentoring(s) updated`,
+    );
+
+    server.listen(PORT, () => {
+      console.log(`CodeLearn API running on http://localhost:${PORT}`);
+      console.log("Socket.IO real-time chat is ready");
+
+      startPeriodicLifecycleSync();
+    });
+  } catch (error) {
+    console.error("Startup lifecycle synchronization failed:", error);
+    process.exit(1);
+  }
+}
+
+startServer();

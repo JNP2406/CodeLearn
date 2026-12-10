@@ -1,9 +1,12 @@
 package com.example.codelearn.ui.student
 
 import android.app.Dialog
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.Window
@@ -21,9 +24,9 @@ import com.example.codelearn.R
 import com.example.codelearn.data.local.SessionManager
 import com.example.codelearn.data.remote.CourseResponse
 import com.example.codelearn.model.MentorListItem
-import com.example.codelearn.util.ActivityConfig
 import com.example.codelearn.viewmodel.CourseViewModel
 import com.example.codelearn.viewmodel.FindMentorViewModel
+import com.example.codelearn.util.ActivityConfig
 
 class FindMentorActivity : AppCompatActivity() {
 
@@ -36,6 +39,11 @@ class FindMentorActivity : AppCompatActivity() {
     private var allCourses: List<CourseResponse> = emptyList()
 
     private var selectedCourseFilter: Int? = null
+
+    private var isLoading = false
+    private var isSending = false
+
+    private var activeDialog: Dialog? = null
 
     private companion object {
         private const val MAX_MENTEES = 3
@@ -60,8 +68,13 @@ class FindMentorActivity : AppCompatActivity() {
             finish()
         }
 
-        viewModel.loadMentors(token)
         courseViewModel.loadCourses()
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        viewModel.loadMentors(token)
     }
 
     private fun setupObservers() {
@@ -84,40 +97,73 @@ class FindMentorActivity : AppCompatActivity() {
             filterMentors()
         }
 
-        viewModel.message.observe(this) {
-            if (!it.isNullOrBlank()) {
-                Toast.makeText(this, it, Toast.LENGTH_SHORT).show()
+        viewModel.isLoading.observe(this) { loading ->
+            isLoading = loading == true
+
+            if (isLoading) {
+                activeDialog?.dismiss()
+            }
+
+            filterMentors()
+        }
+
+        viewModel.isSending.observe(this) { sending ->
+            isSending = sending == true
+            filterMentors()
+        }
+
+        viewModel.message.observe(this) { message ->
+            if (!message.isNullOrBlank()) {
+                Toast.makeText(
+                    this,
+                    message,
+                    Toast.LENGTH_SHORT
+                ).show()
 
                 viewModel.clearMessage()
             }
         }
 
-        viewModel.requestSuccess.observe(this) {
-            if (it) {
-                viewModel.loadMentors(token)
+        viewModel.requestSuccess.observe(this) { success ->
+            if (success == true) {
                 viewModel.clearRequestSuccess()
             }
         }
     }
 
     private fun setupSearch() {
-        findViewById<EditText>(R.id.etSearch).addTextChangedListener(object : TextWatcher {
+        findViewById<EditText>(R.id.etSearch)
+            .addTextChangedListener(object : TextWatcher {
 
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun beforeTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int
+                ) {}
 
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                filterMentors()
-            }
+                override fun onTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int
+                ) {
+                    filterMentors()
+                }
 
-            override fun afterTextChanged(s: Editable?) {}
-        })
+                override fun afterTextChanged(s: Editable?) {}
+            })
     }
 
     private fun renderFilterChips() {
-        val container = findViewById<LinearLayout>(R.id.filterContainer)
+        val container = findViewById<LinearLayout>(
+            R.id.filterContainer
+        )
+
         container.removeAllViews()
 
         val filterItems = mutableListOf<Pair<Int?, String>>()
+
         filterItems.add(null to "All")
 
         allCourses
@@ -129,22 +175,37 @@ class FindMentorActivity : AppCompatActivity() {
 
         filterItems.forEach { filter ->
             val chip = TextView(this)
+
             chip.text = filter.second
             chip.textSize = 13f
-            chip.gravity = android.view.Gravity.CENTER
+            chip.gravity = Gravity.CENTER
             chip.isSingleLine = true
 
-            val isSelected = selectedCourseFilter == filter.first
+            val isSelected =
+                selectedCourseFilter == filter.first
 
             if (isSelected) {
-                chip.setTextColor(android.graphics.Color.WHITE)
-                chip.setBackgroundResource(R.drawable.bg_filter_selected)
+                chip.setTextColor(Color.WHITE)
+
+                chip.setBackgroundResource(
+                    R.drawable.bg_filter_selected
+                )
             } else {
-                chip.setTextColor(android.graphics.Color.parseColor("#2F6FED"))
-                chip.setBackgroundResource(R.drawable.bg_role_badge)
+                chip.setTextColor(
+                    Color.parseColor("#2F6FED")
+                )
+
+                chip.setBackgroundResource(
+                    R.drawable.bg_role_badge
+                )
             }
 
-            chip.setPadding(dp(14), dp(8), dp(14), dp(8))
+            chip.setPadding(
+                dp(14),
+                dp(8),
+                dp(14),
+                dp(8)
+            )
 
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -152,10 +213,12 @@ class FindMentorActivity : AppCompatActivity() {
             )
 
             params.marginEnd = dp(8)
+
             chip.layoutParams = params
 
             chip.setOnClickListener {
                 selectedCourseFilter = filter.first
+
                 renderFilterChips()
                 filterMentors()
             }
@@ -165,15 +228,20 @@ class FindMentorActivity : AppCompatActivity() {
     }
 
     private fun filterMentors() {
-        val query = findViewById<EditText>(R.id.etSearch).text.toString().trim().lowercase()
+        val query = findViewById<EditText>(
+            R.id.etSearch
+        ).text.toString().trim().lowercase()
 
         val result = allMentors.filter { mentor ->
-            val matchesName = mentor.name?.lowercase()?.contains(query) ?: query.isEmpty()
+            val matchesName =
+                mentor.name?.lowercase()?.contains(query)
+                    ?: query.isEmpty()
 
             val matchesCourse =
-                selectedCourseFilter == null || mentor.specializations.any { specialization ->
-                    specialization.course_id == selectedCourseFilter
-                }
+                selectedCourseFilter == null ||
+                        mentor.specializations.any { specialization ->
+                            specialization.course_id == selectedCourseFilter
+                        }
 
             matchesName && matchesCourse
         }
@@ -181,21 +249,36 @@ class FindMentorActivity : AppCompatActivity() {
         renderMentors(result)
     }
 
-    private fun renderMentors(mentors: List<MentorListItem>) {
-        val container = findViewById<LinearLayout>(R.id.mentorContainer)
+    private fun renderMentors(
+        mentors: List<MentorListItem>
+    ) {
+        val container = findViewById<LinearLayout>(
+            R.id.mentorContainer
+        )
 
         container.removeAllViews()
 
         if (mentors.isEmpty()) {
             val empty = TextView(this)
 
-            empty.text = "No mentors found"
+            empty.text = if (isLoading) {
+                "Loading mentors..."
+            } else {
+                "No mentors found"
+            }
 
-            empty.gravity = android.view.Gravity.CENTER
+            empty.gravity = Gravity.CENTER
 
-            empty.setPadding(0, dp(30), 0, dp(30))
+            empty.setPadding(
+                0,
+                dp(30),
+                0,
+                dp(30)
+            )
 
-            empty.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+            empty.setTextColor(
+                Color.parseColor("#94A3B8")
+            )
 
             container.addView(empty)
 
@@ -203,21 +286,111 @@ class FindMentorActivity : AppCompatActivity() {
         }
 
         mentors.forEach { mentor ->
-            container.addView(createMentorCard(mentor))
+            container.addView(
+                createMentorCard(mentor)
+            )
         }
     }
 
-    private fun createMentorCard(mentor: MentorListItem): View {
+    private fun getRequestBlockReason(
+        mentor: MentorListItem
+    ): String? {
+        if (isSending) {
+            return "Sending request..."
+        }
+
+        if (isLoading) {
+            return "Checking availability..."
+        }
+
+        if (mentor.active_mentees >= MAX_MENTEES) {
+            return "Mentor capacity is full"
+        }
+
+        if (mentor.can_request != true) {
+            return mentor.request_block_reason
+                ?: "Mentoring request is unavailable"
+        }
+
+        if (selectedCourseFilter != null) {
+            val selectedCourse = mentor.specializations.find {
+                it.course_id == selectedCourseFilter
+            }
+
+            if (selectedCourse?.can_request != true) {
+                return selectedCourse?.request_block_reason
+                    ?: "Selected course is unavailable"
+            }
+        }
+
+        if (
+            mentor.specializations.none {
+                it.can_request == true
+            }
+        ) {
+            return "No available courses for mentoring"
+        }
+
+        return null
+    }
+
+    private fun getRequestButtonText(
+        blockReason: String?
+    ): String {
+        if (blockReason == null) {
+            return "Request"
+        }
+
+        return when {
+            isSending -> "Sending..."
+
+            isLoading -> "Checking..."
+
+            blockReason.contains(
+                "pending request",
+                ignoreCase = true
+            ) -> "Pending Request"
+
+            blockReason.contains(
+                "active mentoring with this mentor",
+                ignoreCase = true
+            ) -> "Mentoring Active"
+
+            blockReason.contains(
+                "active mentoring for this course",
+                ignoreCase = true
+            ) -> "Course Unavailable"
+
+            blockReason.contains(
+                "capacity",
+                ignoreCase = true
+            ) -> "Mentor Full"
+
+            else -> "Unavailable"
+        }
+    }
+
+    private fun createMentorCard(
+        mentor: MentorListItem
+    ): View {
         val card = LinearLayout(this)
 
         card.orientation = LinearLayout.VERTICAL
 
-        card.setPadding(dp(16), dp(16), dp(16), dp(16))
+        card.setPadding(
+            dp(16),
+            dp(16),
+            dp(16),
+            dp(16)
+        )
 
-        card.setBackgroundResource(R.drawable.bg_certificate_card)
+        card.setBackgroundResource(
+            R.drawable.bg_certificate_card
+        )
 
         val params = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
         )
 
         params.bottomMargin = dp(12)
@@ -227,55 +400,93 @@ class FindMentorActivity : AppCompatActivity() {
         val name = TextView(this)
 
         name.text = mentor.name ?: "Mentor"
-
         name.textSize = 16f
 
-        name.setTextColor(android.graphics.Color.parseColor("#0F172A"))
+        name.setTextColor(
+            Color.parseColor("#0F172A")
+        )
 
-        name.setTypeface(name.typeface, android.graphics.Typeface.BOLD)
+        name.setTypeface(
+            name.typeface,
+            Typeface.BOLD
+        )
 
         val campus = TextView(this)
 
         campus.text = mentor.campus ?: "No campus"
-
         campus.textSize = 12f
 
-        campus.setTextColor(android.graphics.Color.parseColor("#64748B"))
+        campus.setTextColor(
+            Color.parseColor("#64748B")
+        )
 
         val specialization = TextView(this)
 
-        specialization.text = mentor.specializations.joinToString(" · ") {
-            it.course_name
-        }
+        specialization.text =
+            mentor.specializations.joinToString(" · ") {
+                it.course_name
+            }
 
         specialization.textSize = 12f
 
-        specialization.setTextColor(android.graphics.Color.parseColor("#2F6FED"))
+        specialization.setTextColor(
+            Color.parseColor("#2F6FED")
+        )
 
-        specialization.setPadding(0, dp(8), 0, dp(10))
+        specialization.setPadding(
+            0,
+            dp(8),
+            0,
+            dp(10)
+        )
 
         val capacity = TextView(this)
 
-        capacity.text = "${mentor.active_mentees}/$MAX_MENTEES mentees"
+        capacity.text =
+            "${mentor.active_mentees}/$MAX_MENTEES mentees"
 
         capacity.textSize = 11f
 
-        capacity.setTextColor(android.graphics.Color.parseColor("#64748B"))
+        capacity.setTextColor(
+            Color.parseColor("#64748B")
+        )
+
+        val blockReason = getRequestBlockReason(mentor)
+
+        val canRequest = blockReason == null
 
         val request = TextView(this)
 
-        request.text = "Request"
+        request.text = getRequestButtonText(blockReason)
+        request.gravity = Gravity.CENTER
 
-        request.gravity = android.view.Gravity.CENTER
+        request.setPadding(
+            dp(14),
+            dp(10),
+            dp(14),
+            dp(10)
+        )
 
-        request.setTextColor(android.graphics.Color.WHITE)
+        request.isEnabled = canRequest
 
-        request.setBackgroundColor(android.graphics.Color.parseColor("#2F6FED"))
+        if (canRequest) {
+            request.setTextColor(Color.WHITE)
 
-        request.setPadding(dp(14), dp(10), dp(14), dp(10))
+            request.setBackgroundColor(
+                Color.parseColor("#2F6FED")
+            )
 
-        request.setOnClickListener {
-            showRequestDialog(mentor)
+            request.setOnClickListener {
+                showRequestDialog(mentor)
+            }
+        } else {
+            request.setTextColor(
+                Color.parseColor("#64748B")
+            )
+
+            request.setBackgroundColor(
+                Color.parseColor("#E2E8F0")
+            )
         }
 
         card.addView(name)
@@ -284,36 +495,122 @@ class FindMentorActivity : AppCompatActivity() {
         card.addView(capacity)
         card.addView(request)
 
+        if (
+            blockReason != null &&
+            !isLoading &&
+            !isSending
+        ) {
+            val reason = TextView(this)
+
+            reason.text = blockReason
+            reason.textSize = 11f
+
+            reason.setTextColor(
+                Color.parseColor("#64748B")
+            )
+
+            reason.setPadding(
+                0,
+                dp(8),
+                0,
+                0
+            )
+
+            card.addView(reason)
+        }
+
         return card
     }
 
-    private fun showRequestDialog(mentor: MentorListItem) {
+    private fun showRequestDialog(
+        selectedMentor: MentorListItem
+    ) {
+        val mentor = allMentors.find {
+            it.id == selectedMentor.id
+        }
+
+        if (mentor == null) {
+            Toast.makeText(
+                this,
+                "Mentor is no longer available",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        val blockReason = getRequestBlockReason(mentor)
+
+        if (blockReason != null) {
+            Toast.makeText(
+                this,
+                blockReason,
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        val courses = mentor.specializations.filter {
+            it.can_request == true
+        }
+
+        if (courses.isEmpty()) {
+            Toast.makeText(
+                this,
+                "No available courses for mentoring",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        activeDialog?.dismiss()
+
         val dialog = Dialog(this)
 
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        activeDialog = dialog
 
-        val view = LayoutInflater.from(this).inflate(R.layout.dialog_request_mentor, null)
+        dialog.requestWindowFeature(
+            Window.FEATURE_NO_TITLE
+        )
+
+        val view = LayoutInflater.from(this).inflate(
+            R.layout.dialog_request_mentor,
+            null
+        )
 
         dialog.setContentView(view)
 
-        view.findViewById<TextView>(R.id.tvMentor).text = mentor.name ?: "Mentor"
+        view.findViewById<TextView>(
+            R.id.tvMentor
+        ).text = mentor.name ?: "Mentor"
 
-        val courseSpinner = view.findViewById<Spinner>(R.id.spCourse)
+        val courseSpinner = view.findViewById<Spinner>(
+            R.id.spCourse
+        )
 
-        val fromSpinner = view.findViewById<Spinner>(R.id.spFromSession)
+        val fromSpinner = view.findViewById<Spinner>(
+            R.id.spFromSession
+        )
 
-        val toSpinner = view.findViewById<Spinner>(R.id.spToSession)
+        val toSpinner = view.findViewById<Spinner>(
+            R.id.spToSession
+        )
 
-        val finalProject = view.findViewById<CheckBox>(R.id.checkFinalProject)
-
-        val courses = mentor.specializations
+        val finalProject = view.findViewById<CheckBox>(
+            R.id.checkFinalProject
+        )
 
         val courseNames = courses.map {
             it.course_name
         }
 
-        courseSpinner.adapter =
-            ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, courseNames)
+        courseSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            courseNames
+        )
 
         selectedCourseFilter?.let { selectedCourseId ->
             val index = courses.indexOfFirst {
@@ -326,55 +623,151 @@ class FindMentorActivity : AppCompatActivity() {
         }
 
         fun updateSessionSpinners(courseId: Int) {
-            val course = allCourses.find { it.id == courseId }
-            val sessionCount = course?.total_sessions ?: DEFAULT_TOTAL_SESSIONS
-            val sessionList = (1..sessionCount).map { "Session $it" }
-
-            val adapter = ArrayAdapter(this@FindMentorActivity, android.R.layout.simple_spinner_dropdown_item, sessionList)
-            fromSpinner.adapter = adapter
-            toSpinner.adapter = adapter
-        }
-
-        if (courses.isNotEmpty()) {
-            val selectedIndex = if (courseSpinner.selectedItemPosition in courses.indices) {
-                courseSpinner.selectedItemPosition
-            } else 0
-            updateSessionSpinners(courses[selectedIndex].course_id)
-        }
-
-        courseSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (position in courses.indices) {
-                    updateSessionSpinners(courses[position].course_id)
-                }
+            val course = allCourses.find {
+                it.id == courseId
             }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
+
+            val sessionCount =
+                course?.total_sessions
+                    ?.takeIf { it > 0 }
+                    ?: DEFAULT_TOTAL_SESSIONS
+
+            val sessionList = (1..sessionCount).map {
+                "Session $it"
+            }
+
+            fromSpinner.adapter = ArrayAdapter(
+                this@FindMentorActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                sessionList
+            )
+
+            toSpinner.adapter = ArrayAdapter(
+                this@FindMentorActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                sessionList
+            )
         }
 
-        view.findViewById<View>(R.id.btnCancel).setOnClickListener {
+        val selectedIndex =
+            if (
+                courseSpinner.selectedItemPosition
+                in courses.indices
+            ) {
+                courseSpinner.selectedItemPosition
+            } else {
+                0
+            }
+
+        updateSessionSpinners(
+            courses[selectedIndex].course_id
+        )
+
+        courseSpinner.onItemSelectedListener =
+            object : AdapterView.OnItemSelectedListener {
+
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    if (position in courses.indices) {
+                        updateSessionSpinners(
+                            courses[position].course_id
+                        )
+                    }
+                }
+
+                override fun onNothingSelected(
+                    parent: AdapterView<*>?
+                ) {}
+            }
+
+        view.findViewById<View>(
+            R.id.btnCancel
+        ).setOnClickListener {
             dialog.dismiss()
         }
 
-        view.findViewById<View>(R.id.btnSend).setOnClickListener {
-            if (courses.isEmpty()) {
-                Toast.makeText(this, "Mentor has no specialization", Toast.LENGTH_SHORT).show()
-
+        view.findViewById<View>(
+            R.id.btnSend
+        ).setOnClickListener {
+            if (isLoading || isSending) {
                 return@setOnClickListener
             }
 
-            val fromSession = fromSpinner.selectedItemPosition + 1
+            val selectedCourse = courses.getOrNull(
+                courseSpinner.selectedItemPosition
+            )
 
-            val toSession = toSpinner.selectedItemPosition + 1
-
-            if (toSession < fromSession) {
+            if (selectedCourse == null) {
                 Toast.makeText(
-                    this, "End session cannot be before current session", Toast.LENGTH_SHORT
+                    this,
+                    "Please select a course",
+                    Toast.LENGTH_SHORT
                 ).show()
 
                 return@setOnClickListener
             }
 
-            val selectedCourse = courses[courseSpinner.selectedItemPosition]
+            val fromSession =
+                fromSpinner.selectedItemPosition + 1
+
+            val toSession =
+                toSpinner.selectedItemPosition + 1
+
+            if (
+                fromSession <= 0 ||
+                toSession <= 0 ||
+                toSession < fromSession
+            ) {
+                Toast.makeText(
+                    this,
+                    "End session cannot be before current session",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                return@setOnClickListener
+            }
+
+            val latestMentor = allMentors.find {
+                it.id == mentor.id
+            }
+
+            if (
+                latestMentor == null ||
+                latestMentor.can_request != true
+            ) {
+                Toast.makeText(
+                    this,
+                    latestMentor?.request_block_reason
+                        ?: "Mentor is no longer available",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                dialog.dismiss()
+
+                return@setOnClickListener
+            }
+
+            val latestCourse =
+                latestMentor.specializations.find {
+                    it.course_id == selectedCourse.course_id
+                }
+
+            if (latestCourse?.can_request != true) {
+                Toast.makeText(
+                    this,
+                    latestCourse?.request_block_reason
+                        ?: "This course is no longer available",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                dialog.dismiss()
+
+                return@setOnClickListener
+            }
 
             viewModel.sendRequest(
                 token = token,
@@ -390,15 +783,32 @@ class FindMentorActivity : AppCompatActivity() {
 
         dialog.setOnShowListener {
             dialog.window?.setLayout(
-                (resources.displayMetrics.widthPixels * 0.9).toInt(),
+                (
+                        resources.displayMetrics.widthPixels * 0.9
+                        ).toInt(),
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
+        }
+
+        dialog.setOnDismissListener {
+            if (activeDialog === dialog) {
+                activeDialog = null
+            }
         }
 
         dialog.show()
     }
 
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+
+        super.onDestroy()
+    }
+
     private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+        return (
+                value * resources.displayMetrics.density
+                ).toInt()
     }
 }

@@ -52,7 +52,8 @@ async function resetExpiredSessions(connection, studentId, courseId) {
 }
 
 router.post("/take-course/:courseId", authMiddleware, async (req, res) => {
-  const connection = await db.getConnection();
+  let connection;
+  let transactionStarted = false;
 
   try {
     const studentId = req.user.id;
@@ -62,6 +63,23 @@ router.post("/take-course/:courseId", authMiddleware, async (req, res) => {
     if (req.user.role !== "student") {
       return res.status(403).json({
         message: "Only students can take courses",
+      });
+    }
+
+
+    connection = await db.getConnection();
+
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [lockedUsers] = await connection.query(
+      "SELECT id FROM users WHERE id = ? FOR UPDATE",
+      [studentId],
+    );
+
+    if (lockedUsers.length === 0) {
+      return res.status(404).json({
+        message: "User not found",
       });
     }
 
@@ -125,8 +143,6 @@ router.post("/take-course/:courseId", authMiddleware, async (req, res) => {
 
     const firstSession = sessions[0];
 
-    await connection.beginTransaction();
-
     const [courseProgressResult] = await connection.query(
       `
                     INSERT INTO student_course_progress
@@ -176,8 +192,6 @@ router.post("/take-course/:courseId", authMiddleware, async (req, res) => {
       [studentId, firstSession.id],
     );
 
-    await connection.commit();
-
     const [createdProgress] = await connection.query(
       `
                     SELECT
@@ -200,6 +214,9 @@ router.post("/take-course/:courseId", authMiddleware, async (req, res) => {
       [sessionProgressResult.insertId],
     );
 
+    await connection.commit();
+    transactionStarted = false;
+
     return res.status(201).json({
       message: "Course started successfully",
       course_progress_id: courseProgressResult.insertId,
@@ -210,20 +227,34 @@ router.post("/take-course/:courseId", authMiddleware, async (req, res) => {
       current_session: createdProgress[0],
     });
   } catch (error) {
-    await connection.rollback();
-
     console.error("Take course error:", error);
 
     return res.status(500).json({
       message: "Internal server error",
     });
   } finally {
-    connection.release();
+
+    if (connection && transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        connection.destroy();
+        connection = null;
+
+        console.error(
+          "Transaction rollback failed:",
+          rollbackError,
+        );
+      }
+    }
+
+    if (connection) connection.release();
   }
 });
 
 router.get("/course/:courseId", authMiddleware, async (req, res) => {
-  const connection = await db.getConnection();
+  let connection;
+  let transactionStarted = false;
 
   try {
     const studentId = req.user.id;
@@ -233,6 +264,23 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
     if (req.user.role !== "student") {
       return res.status(403).json({
         message: "Only students can access course progress",
+      });
+    }
+
+
+    connection = await db.getConnection();
+
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [lockedUsers] = await connection.query(
+      "SELECT id FROM users WHERE id = ? FOR UPDATE",
+      [studentId],
+    );
+
+    if (lockedUsers.length === 0) {
+      return res.status(404).json({
+        message: "User not found",
       });
     }
 
@@ -262,11 +310,7 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
       });
     }
 
-    await connection.beginTransaction();
-
     await resetExpiredSessions(connection, studentId, courseId);
-
-    await connection.commit();
 
     const [sessionProgress] = await connection.query(
       `
@@ -292,21 +336,37 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
       [studentId, courseId],
     );
 
+    await connection.commit();
+    transactionStarted = false;
+
     return res.status(200).json({
       message: "Course progress retrieved successfully",
       course_progress: courseProgress[0],
       sessions: sessionProgress,
     });
   } catch (error) {
-    await connection.rollback();
-
     console.error("Get course progress error:", error);
 
     return res.status(500).json({
       message: "Internal server error",
     });
   } finally {
-    connection.release();
+
+    if (connection && transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        connection.destroy();
+        connection = null;
+
+        console.error(
+          "Transaction rollback failed:",
+          rollbackError,
+        );
+      }
+    }
+
+    if (connection) connection.release();
   }
 });
 

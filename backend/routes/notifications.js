@@ -1,67 +1,36 @@
 const express = require("express");
 const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
+const { createNotificationOnce } = require("../utils/notificationService");
 
 const router = express.Router();
-
-async function createNotificationOnce(userId, type, title, message) {
-  const [existing] = await db.query(
-    `
-        SELECT id
-        FROM notifications
-        WHERE user_id = ?
-        AND type = ?
-        AND title = ?
-        AND message = ?
-        LIMIT 1
-        `,
-    [userId, type, title, message],
-  );
-
-  if (existing.length > 0) {
-    return;
-  }
-
-  await db.query(
-    `
-        INSERT INTO notifications
-        (
-            user_id,
-            type,
-            title,
-            message,
-            is_read
-        )
-        VALUES (?, ?, ?, ?, 0)
-        `,
-    [userId, type, title, message],
-  );
-}
 
 async function syncStudentSessionReminders(userId) {
   const [sessions] = await db.query(
     `
-        SELECT
-            s.session_number,
-            s.title AS session_title,
-            c.name AS course_name,
-            DATE_FORMAT(
-                sp.deadline_at,
-                '%d %b %Y'
-            ) AS deadline_label
-        FROM session_progress sp
-        JOIN sessions s
-            ON s.id = sp.session_id
-        JOIN courses c
-            ON c.id = s.course_id
-        WHERE sp.student_id = ?
-        AND sp.status = 'active'
-        AND DATE(sp.deadline_at) =
-            DATE_ADD(
-                CURDATE(),
-                INTERVAL 1 DAY
-            )
-        `,
+      SELECT
+        sp.session_id,
+        DATE_FORMAT(
+          sp.deadline_at,
+          '%Y-%m-%d %H:%i:%s'
+        ) AS deadline_key,
+        s.session_number,
+        s.title AS session_title,
+        c.name AS course_name,
+        DATE_FORMAT(
+          sp.deadline_at,
+          '%d %b %Y'
+        ) AS deadline_label
+      FROM session_progress sp
+      JOIN sessions s
+        ON s.id = sp.session_id
+      JOIN courses c
+        ON c.id = s.course_id
+      WHERE sp.student_id = ?
+      AND sp.status = 'active'
+      AND DATE(sp.deadline_at) =
+        DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+    `,
     [userId],
   );
 
@@ -70,7 +39,16 @@ async function syncStudentSessionReminders(userId) {
 
     const message = `${session.session_title} · Pass the test by ${session.deadline_label} or your progress resets.`;
 
-    await createNotificationOnce(userId, "session_deadline", title, message);
+    const eventKey = `session_deadline:${session.session_id}:${session.deadline_key}`;
+
+    await createNotificationOnce(
+      db,
+      userId,
+      "session_deadline",
+      title,
+      message,
+      eventKey,
+    );
   }
 }
 
@@ -86,18 +64,18 @@ router.get("/", authMiddleware, async (req, res) => {
 
     const [notifications] = await db.query(
       `
-                    SELECT
-                        id,
-                        user_id,
-                        type,
-                        title,
-                        message,
-                        is_read,
-                        created_at
-                    FROM notifications
-                    WHERE user_id = ?
-                    ORDER BY created_at DESC
-                    `,
+        SELECT
+          id,
+          user_id,
+          type,
+          title,
+          message,
+          is_read,
+          created_at
+        FROM notifications
+        WHERE user_id = ?
+        ORDER BY created_at DESC
+      `,
       [req.user.id],
     );
 
@@ -119,12 +97,11 @@ router.get("/unread-count", authMiddleware, async (req, res) => {
 
     const [rows] = await db.query(
       `
-                    SELECT
-                        COUNT(*) AS unread_count
-                    FROM notifications
-                    WHERE user_id = ?
-                    AND is_read = 0
-                    `,
+        SELECT COUNT(*) AS unread_count
+        FROM notifications
+        WHERE user_id = ?
+        AND is_read = 0
+      `,
       [req.user.id],
     );
 
@@ -144,11 +121,11 @@ router.patch("/read-all", authMiddleware, async (req, res) => {
   try {
     await db.query(
       `
-                UPDATE notifications
-                SET is_read = 1
-                WHERE user_id = ?
-                AND is_read = 0
-                `,
+        UPDATE notifications
+        SET is_read = 1
+        WHERE user_id = ?
+        AND is_read = 0
+      `,
       [req.user.id],
     );
 
@@ -170,12 +147,12 @@ router.patch("/:notificationId/read", authMiddleware, async (req, res) => {
 
     const [rows] = await db.query(
       `
-                    SELECT id
-                    FROM notifications
-                    WHERE id = ?
-                    AND user_id = ?
-                    LIMIT 1
-                    `,
+        SELECT id
+        FROM notifications
+        WHERE id = ?
+        AND user_id = ?
+        LIMIT 1
+      `,
       [notificationId, req.user.id],
     );
 
@@ -187,11 +164,11 @@ router.patch("/:notificationId/read", authMiddleware, async (req, res) => {
 
     await db.query(
       `
-                UPDATE notifications
-                SET is_read = 1
-                WHERE id = ?
-                AND user_id = ?
-                `,
+        UPDATE notifications
+        SET is_read = 1
+        WHERE id = ?
+        AND user_id = ?
+      `,
       [notificationId, req.user.id],
     );
 

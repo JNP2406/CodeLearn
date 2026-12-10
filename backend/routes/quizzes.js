@@ -2,12 +2,26 @@ const express = require("express");
 const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
 const constants = require("../config/constants");
+const { validateQuizAnswers } = require("../utils/quizValidation");
+const { checkSessionEligibility } = require("../utils/sessionEligibility");
+const { syncMentoringStatuses } = require("../utils/mentoringLifecycle");
 
 const router = express.Router();
 
 router.get("/session/:sessionId", authMiddleware, async (req, res) => {
   try {
-    const sessionId = parseInt(req.params.sessionId);
+    const rawSessionId = req.params.sessionId;
+    const sessionId = Number(rawSessionId);
+
+    if (
+      !/^\d+$/.test(rawSessionId) ||
+      !Number.isSafeInteger(sessionId) ||
+      sessionId <= 0
+    ) {
+      return res.status(400).json({
+        message: "Invalid session ID",
+      });
+    }
 
     if (req.user.role !== "student") {
       return res.status(403).json({
@@ -17,14 +31,14 @@ router.get("/session/:sessionId", authMiddleware, async (req, res) => {
 
     const [sessions] = await db.query(
       `
-                SELECT
-                    id,
-                    course_id,
-                    session_number,
-                    title
-                FROM sessions
-                WHERE id = ?
-                `,
+        SELECT
+          id,
+          course_id,
+          session_number,
+          title
+        FROM sessions
+        WHERE id = ?
+      `,
       [sessionId],
     );
 
@@ -38,10 +52,10 @@ router.get("/session/:sessionId", authMiddleware, async (req, res) => {
 
     const [users] = await db.query(
       `
-                SELECT id, is_demo
-                FROM users
-                WHERE id = ?
-                `,
+        SELECT id, is_demo
+        FROM users
+        WHERE id = ?
+      `,
       [req.user.id],
     );
 
@@ -55,39 +69,41 @@ router.get("/session/:sessionId", authMiddleware, async (req, res) => {
 
     const [progress] = await db.query(
       `
-                SELECT
-                    id,
-                    status,
-                    deadline_at,
-                    completed_at
-                FROM session_progress
-                WHERE student_id = ?
-                AND session_id = ?
-                `,
+        SELECT
+          id,
+          status,
+          deadline_at,
+          completed_at
+        FROM session_progress
+        WHERE student_id = ?
+        AND session_id = ?
+      `,
       [req.user.id, sessionId],
     );
 
-    if (!isDemo && progress.length === 0) {
-      return res.status(403).json({
-        message: "Session is still locked",
-      });
-    }
+    const eligibility = await checkSessionEligibility(
+      db,
+      req.user.id,
+      session,
+      progress,
+      isDemo,
+    );
 
-    if (progress.length > 0 && progress[0].status === "passed") {
-      return res.status(409).json({
-        message: "Session already passed",
+    if (eligibility) {
+      return res.status(eligibility.status).json({
+        message: eligibility.message,
       });
     }
 
     const [questions] = await db.query(
       `
-                SELECT
-                    id,
-                    question
-                FROM quiz_questions
-                WHERE session_id = ?
-                ORDER BY id ASC
-                `,
+        SELECT
+          id,
+          question
+        FROM quiz_questions
+        WHERE session_id = ?
+        ORDER BY id ASC
+      `,
       [sessionId],
     );
 
@@ -96,13 +112,13 @@ router.get("/session/:sessionId", authMiddleware, async (req, res) => {
     for (const question of questions) {
       const [options] = await db.query(
         `
-                    SELECT
-                        id,
-                        option_text
-                    FROM quiz_options
-                    WHERE question_id = ?
-                    ORDER BY id ASC
-                    `,
+          SELECT
+            id,
+            option_text
+          FROM quiz_options
+          WHERE question_id = ?
+          ORDER BY id ASC
+        `,
         [question.id],
       );
 
@@ -136,7 +152,18 @@ router.get("/session/:sessionId", authMiddleware, async (req, res) => {
 router.get("/session/:sessionId/result", authMiddleware, async (req, res) => {
   try {
     const studentId = req.user.id;
-    const sessionId = parseInt(req.params.sessionId);
+    const rawSessionId = req.params.sessionId;
+    const sessionId = Number(rawSessionId);
+
+    if (
+      !/^\d+$/.test(rawSessionId) ||
+      !Number.isSafeInteger(sessionId) ||
+      sessionId <= 0
+    ) {
+      return res.status(400).json({
+        message: "Invalid session ID",
+      });
+    }
 
     if (req.user.role !== "student") {
       return res.status(403).json({
@@ -146,14 +173,14 @@ router.get("/session/:sessionId/result", authMiddleware, async (req, res) => {
 
     const [progressRows] = await db.query(
       `
-                SELECT
-                    status,
-                    quiz_score,
-                    completed_at
-                FROM session_progress
-                WHERE student_id = ?
-                AND session_id = ?
-                `,
+        SELECT
+          status,
+          quiz_score,
+          completed_at
+        FROM session_progress
+        WHERE student_id = ?
+        AND session_id = ?
+      `,
       [studentId, sessionId],
     );
 
@@ -173,14 +200,14 @@ router.get("/session/:sessionId/result", authMiddleware, async (req, res) => {
 
     const [sessions] = await db.query(
       `
-                SELECT
-                    id,
-                    course_id,
-                    session_number,
-                    title
-                FROM sessions
-                WHERE id = ?
-                `,
+        SELECT
+          id,
+          course_id,
+          session_number,
+          title
+        FROM sessions
+        WHERE id = ?
+      `,
       [sessionId],
     );
 
@@ -192,13 +219,13 @@ router.get("/session/:sessionId/result", authMiddleware, async (req, res) => {
 
     const [questions] = await db.query(
       `
-                SELECT
-                    id,
-                    question
-                FROM quiz_questions
-                WHERE session_id = ?
-                ORDER BY id ASC
-                `,
+        SELECT
+          id,
+          question
+        FROM quiz_questions
+        WHERE session_id = ?
+        ORDER BY id ASC
+      `,
       [sessionId],
     );
 
@@ -208,26 +235,26 @@ router.get("/session/:sessionId/result", authMiddleware, async (req, res) => {
     for (const question of questions) {
       const [options] = await db.query(
         `
-                    SELECT
-                        id,
-                        option_text,
-                        is_correct
-                    FROM quiz_options
-                    WHERE question_id = ?
-                    ORDER BY id ASC
-                    `,
+          SELECT
+            id,
+            option_text,
+            is_correct
+          FROM quiz_options
+          WHERE question_id = ?
+          ORDER BY id ASC
+        `,
         [question.id],
       );
 
       const [answerRows] = await db.query(
         `
-                    SELECT option_id
-                    FROM quiz_answers
-                    WHERE student_id = ?
-                    AND session_id = ?
-                    AND question_id = ?
-                    LIMIT 1
-                    `,
+          SELECT option_id
+          FROM quiz_answers
+          WHERE student_id = ?
+          AND session_id = ?
+          AND question_id = ?
+          LIMIT 1
+        `,
         [studentId, sessionId, question.id],
       );
 
@@ -274,12 +301,24 @@ router.get("/session/:sessionId/result", authMiddleware, async (req, res) => {
 });
 
 router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
-  const connection = await db.getConnection();
+  let connection;
+  let transactionStarted = false;
 
   try {
     const studentId = req.user.id;
-    const sessionId = parseInt(req.params.sessionId);
-    const answers = req.body.answers;
+    const rawSessionId = req.params.sessionId;
+    const sessionId = Number(rawSessionId);
+
+    if (
+      !/^\d+$/.test(rawSessionId) ||
+      !Number.isSafeInteger(sessionId) ||
+      sessionId <= 0
+    ) {
+      return res.status(400).json({
+        message: "Invalid session ID",
+      });
+    }
+    const answers = req.body?.answers;
 
     if (req.user.role !== "student") {
       return res.status(403).json({
@@ -293,14 +332,31 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
       });
     }
 
+
+    connection = await db.getConnection();
+
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [lockedUsers] = await connection.query(
+      "SELECT id FROM users WHERE id = ? FOR UPDATE",
+      [studentId],
+    );
+
+    if (lockedUsers.length === 0) {
+      return res.status(404).json({
+        message: "User not found",
+      });
+    }
+
     const [users] = await connection.query(
       `
-                SELECT
-                    id,
-                    is_demo
-                FROM users
-                WHERE id = ?
-                `,
+        SELECT
+          id,
+          is_demo
+        FROM users
+        WHERE id = ?
+      `,
       [studentId],
     );
 
@@ -314,14 +370,14 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
 
     const [sessions] = await connection.query(
       `
-                SELECT
-                    id,
-                    course_id,
-                    session_number,
-                    title
-                FROM sessions
-                WHERE id = ?
-                `,
+        SELECT
+          id,
+          course_id,
+          session_number,
+          title
+        FROM sessions
+        WHERE id = ?
+      `,
       [sessionId],
     );
 
@@ -335,11 +391,11 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
 
     const [questions] = await connection.query(
       `
-                SELECT id
-                FROM quiz_questions
-                WHERE session_id = ?
-                ORDER BY id ASC
-                `,
+        SELECT id
+        FROM quiz_questions
+        WHERE session_id = ?
+        ORDER BY id ASC
+      `,
       [sessionId],
     );
 
@@ -351,95 +407,130 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
 
     const [progressRows] = await connection.query(
       `
-                SELECT
-                    id,
-                    status,
-                    deadline_at,
-                    completed_at
-                FROM session_progress
-                WHERE student_id = ?
-                AND session_id = ?
-                `,
+        SELECT
+          id,
+          status,
+          deadline_at,
+          completed_at
+        FROM session_progress
+        WHERE student_id = ?
+        AND session_id = ?
+      `,
       [studentId, sessionId],
     );
 
-    if (progressRows.length > 0 && progressRows[0].status === "passed") {
-      return res.status(409).json({
-        message: "Session already passed",
+    const eligibility = await checkSessionEligibility(
+      connection,
+      studentId,
+      session,
+      progressRows,
+      isDemo,
+    );
+
+    if (eligibility) {
+      return res.status(eligibility.status).json({
+        message: eligibility.message,
       });
     }
 
-    if (!isDemo && progressRows.length === 0) {
-      return res.status(403).json({
-        message: "Session is still locked",
+    const [options] = await connection.query(
+      `
+        SELECT
+          qo.id,
+          qo.question_id,
+          qo.is_correct
+        FROM quiz_options qo
+        JOIN quiz_questions qq
+          ON qq.id = qo.question_id
+        WHERE qq.session_id = ?
+      `,
+      [sessionId],
+    );
+
+    const validation = validateQuizAnswers(
+      answers,
+      questions,
+      options,
+      isDemo,
+    );
+
+    if (validation.error) {
+      return res.status(400).json({
+        message: validation.error,
       });
     }
 
-    let realCorrectAnswers = 0;
+    const realCorrectAnswers = validation.correctAnswers;
 
-    for (const question of questions) {
-      const answer = answers.find((item) => item.question_id === question.id);
-
-      if (!answer) {
-        continue;
-      }
-
-      const [validOption] = await connection.query(
-        `
-                    SELECT
-                        id,
-                        is_correct
-                    FROM quiz_options
-                    WHERE id = ?
-                    AND question_id = ?
-                    LIMIT 1
-                    `,
-        [answer.option_id, question.id],
-      );
-
-      if (validOption.length === 0) {
-        continue;
-      }
-
+    for (const answer of validation.answers) {
       await connection.query(
         `
-                    INSERT INTO quiz_answers
-                    (
-                        student_id,
-                        session_id,
-                        question_id,
-                        option_id
-                    )
-                    VALUES (?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE
-                        option_id = VALUES(option_id)
-                    `,
-        [studentId, sessionId, question.id, answer.option_id],
+          INSERT INTO quiz_answers
+          (
+            student_id,
+            session_id,
+            question_id,
+            option_id
+          )
+          VALUES (?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            option_id = VALUES(option_id)
+        `,
+        [
+          studentId,
+          sessionId,
+          answer.question_id,
+          answer.option_id,
+        ],
       );
-
-      if (Boolean(validOption[0].is_correct)) {
-        realCorrectAnswers++;
-      }
     }
 
     const totalQuestions = questions.length;
 
-    const correctAnswers = isDemo ? totalQuestions : realCorrectAnswers;
+    const correctAnswers = realCorrectAnswers;
 
-    const score = Math.round((correctAnswers / totalQuestions) * 100);
+    const score = isDemo
+      ? 100
+      : Math.round((correctAnswers / totalQuestions) * 100);
 
     const passed = isDemo || score >= constants.QUIZ_PASSING_PERCENTAGE;
 
     if (!passed) {
-      await connection.query(
+      const [updated] = await connection.query(
         `
-                    UPDATE session_progress
-                    SET quiz_score = ?
-                    WHERE student_id = ?
-                    AND session_id = ?
-                    `,
+          UPDATE session_progress
+          SET quiz_score = ?
+          WHERE student_id = ?
+            AND session_id = ?
+            AND status = 'active'
+            AND deadline_at >= NOW()
+        `,
         [score, studentId, sessionId],
       );
+
+      if (updated.affectedRows === 0) {
+        const [valid] = await connection.query(
+          `
+            SELECT id
+            FROM session_progress
+            WHERE student_id = ?
+              AND session_id = ?
+              AND status = 'active'
+              AND deadline_at >= NOW()
+            FOR UPDATE
+          `,
+          [studentId, sessionId],
+        );
+
+        if (valid.length === 0) {
+          return res.status(403).json({
+            message: "Session deadline has expired. Refresh course progress to reset the session.",
+          });
+        }
+      }
+
+      await connection.commit();
+      transactionStarted = false;
 
       return res.status(200).json({
         message: "Quiz completed",
@@ -452,73 +543,95 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
       });
     }
 
-    await connection.beginTransaction();
-
     const [existingProgress] = await connection.query(
       `
-                    SELECT id
-                    FROM session_progress
-                    WHERE student_id = ?
-                    AND session_id = ?
-                    `,
+        SELECT id
+        FROM session_progress
+        WHERE student_id = ?
+        AND session_id = ?
+      `,
       [studentId, sessionId],
     );
 
     if (existingProgress.length === 0) {
+      if (!isDemo) {
+        return res.status(403).json({
+          message: "Session is still locked",
+        });
+      }
+
       await connection.query(
         `
-                    INSERT INTO session_progress
-                    (
-                        student_id,
-                        session_id,
-                        started_at,
-                        deadline_at,
-                        completed_at,
-                        status,
-                        quiz_score
-                    )
-                    VALUES
-                    (
-                        ?,
-                        ?,
-                        NOW(),
-                        DATE_ADD(
-                            NOW(),
-                            INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
-                        ),
-                        NOW(),
-                        'passed',
-                        ?
-                    )
-                    `,
+          INSERT INTO session_progress
+          (
+            student_id,
+            session_id,
+            started_at,
+            deadline_at,
+            completed_at,
+            status,
+            quiz_score
+          )
+          VALUES
+          (
+            ?,
+            ?,
+            NOW(),
+            DATE_ADD(
+              NOW(),
+              INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
+            ),
+            NOW(),
+            'passed',
+            ?
+          )
+        `,
         [studentId, sessionId, score],
       );
     } else {
-      await connection.query(
+      const [updated] = await connection.query(
         `
-                    UPDATE session_progress
-                    SET
-                        status = 'passed',
-                        quiz_score = ?,
-                        completed_at = NOW()
-                    WHERE student_id = ?
-                    AND session_id = ?
-                    `,
-        [score, studentId, sessionId],
+          UPDATE session_progress
+          SET
+            status = 'passed',
+            quiz_score = ?,
+            completed_at = NOW()
+          WHERE student_id = ?
+            AND session_id = ?
+            AND (
+              ? = 1
+              OR (
+                status = 'active'
+                AND deadline_at >= NOW()
+              )
+            )
+        `,
+        [
+          score,
+          studentId,
+          sessionId,
+          isDemo ? 1 : 0,
+        ],
       );
+
+      if (updated.affectedRows !== 1) {
+        return res.status(403).json({
+          message: "Session deadline has expired. Refresh course progress to reset the session.",
+        });
+      }
     }
 
     const [nextSessions] = await connection.query(
       `
-                    SELECT
-                        id,
-                        session_number,
-                        title
-                    FROM sessions
-                    WHERE course_id = ?
-                    AND session_number = ?
-                    LIMIT 1
-                    `,
+        SELECT
+          id,
+          session_number,
+          title
+        FROM sessions
+        WHERE course_id = ?
+        AND session_number = ?
+        LIMIT 1
+      `,
       [session.course_id, session.session_number + 1],
     );
 
@@ -530,52 +643,52 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
 
       const [existingNext] = await connection.query(
         `
-                        SELECT id
-                        FROM session_progress
-                        WHERE student_id = ?
-                        AND session_id = ?
-                        `,
+          SELECT id
+          FROM session_progress
+          WHERE student_id = ?
+          AND session_id = ?
+        `,
         [studentId, nextSession.id],
       );
 
       if (existingNext.length === 0) {
         await connection.query(
           `
-                        INSERT INTO session_progress
-                        (
-                            student_id,
-                            session_id,
-                            started_at,
-                            deadline_at,
-                            completed_at,
-                            status,
-                            quiz_score
-                        )
-                        VALUES
-                        (
-                            ?,
-                            ?,
-                            NOW(),
-                            DATE_ADD(
-                                NOW(),
-                                INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
-                            ),
-                            NULL,
-                            'active',
-                            NULL
-                        )
-                        `,
+            INSERT INTO session_progress
+            (
+              student_id,
+              session_id,
+              started_at,
+              deadline_at,
+              completed_at,
+              status,
+              quiz_score
+            )
+            VALUES
+            (
+              ?,
+              ?,
+              NOW(),
+              DATE_ADD(
+                NOW(),
+                INTERVAL ${constants.SESSION_DEADLINE_DAYS} DAY
+              ),
+              NULL,
+              'active',
+              NULL
+            )
+          `,
           [studentId, nextSession.id],
         );
       }
 
       await connection.query(
         `
-                    UPDATE student_course_progress
-                    SET current_session = ?
-                    WHERE student_id = ?
-                    AND course_id = ?
-                    `,
+          UPDATE student_course_progress
+          SET current_session = ?
+          WHERE student_id = ?
+          AND course_id = ?
+        `,
         [nextSession.session_number, studentId, session.course_id],
       );
 
@@ -583,6 +696,13 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
     }
 
     await connection.commit();
+    transactionStarted = false;
+
+    try {
+      await syncMentoringStatuses(connection);
+    } catch (syncError) {
+      console.error("Post-quiz lifecycle synchronization failed:", syncError);
+    }
 
     return res.status(200).json({
       message: "Quiz passed",
@@ -594,15 +714,28 @@ router.post("/session/:sessionId/submit", authMiddleware, async (req, res) => {
       next_session: nextSession,
     });
   } catch (error) {
-    await connection.rollback();
-
     console.error("Submit quiz error:", error);
 
     return res.status(500).json({
       message: "Internal server error",
     });
   } finally {
-    connection.release();
+
+    if (connection && transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        connection.destroy();
+        connection = null;
+
+        console.error(
+          "Transaction rollback failed:",
+          rollbackError,
+        );
+      }
+    }
+
+    if (connection) connection.release();
   }
 });
 

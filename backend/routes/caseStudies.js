@@ -1,6 +1,8 @@
 const express = require("express");
 const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
+const { createNotificationOnce } = require("../utils/notificationService");
+const { transitionMentoring } = require("../utils/mentoringLifecycle");
 
 const router = express.Router();
 
@@ -17,16 +19,11 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
 
     const [caseStudies] = await db.query(
       `
-                SELECT
-                    id,
-                    course_id,
-                    title,
-                    scenario,
-                    task_description
-                FROM case_studies
-                WHERE course_id = ?
-                LIMIT 1
-                `,
+        SELECT id, course_id, title, scenario, task_description
+        FROM case_studies
+        WHERE course_id = ?
+        LIMIT 1
+      `,
       [courseId],
     );
 
@@ -38,30 +35,26 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
 
     const [mentorings] = await db.query(
       `
-                SELECT
-                    m.id,
-                    m.mentor_id,
-                    u.name AS mentor_name,
-                    m.course_id,
-                    m.from_session,
-                    COALESCE(
-                        m.to_session,
-                        m.from_session
-                    ) AS to_session,
-                    m.include_final_project,
-                    m.start_at,
-                    m.deadline_at,
-                    m.ended_at,
-                    m.status
-                FROM mentorings m
-                JOIN users u
-                    ON u.id = m.mentor_id
-                WHERE m.student_id = ?
-                AND m.course_id = ?
-                AND m.include_final_project = 1
-                ORDER BY m.start_at DESC
-                LIMIT 1
-                `,
+        SELECT
+          m.id,
+          m.mentor_id,
+          u.name AS mentor_name,
+          m.course_id,
+          m.from_session,
+          COALESCE(m.to_session, m.from_session) AS to_session,
+          m.include_final_project,
+          m.start_at,
+          m.deadline_at,
+          m.ended_at,
+          m.status
+        FROM mentorings m
+        JOIN users u ON u.id = m.mentor_id
+        WHERE m.student_id = ?
+        AND m.course_id = ?
+        AND m.include_final_project = 1
+        ORDER BY m.start_at DESC
+        LIMIT 1
+      `,
       [studentId, courseId],
     );
 
@@ -73,16 +66,16 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
 
       const [reviews] = await db.query(
         `
-                    SELECT
-                        id,
-                        mentoring_id,
-                        case_study_id,
-                        status,
-                        reviewed_at
-                    FROM case_study_reviews
-                    WHERE mentoring_id = ?
-                    LIMIT 1
-                    `,
+          SELECT
+            id,
+            mentoring_id,
+            case_study_id,
+            status,
+            reviewed_at
+          FROM case_study_reviews
+          WHERE mentoring_id = ?
+          LIMIT 1
+        `,
         [mentoring.id],
       );
 
@@ -91,16 +84,10 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
       } else if (mentoring.status === "active") {
         const [result] = await db.query(
           `
-                        INSERT INTO case_study_reviews
-                        (
-                            mentoring_id,
-                            case_study_id,
-                            status
-                        )
-                        VALUES (
-                            ?, ?, 'under_review'
-                        )
-                        `,
+            INSERT INTO case_study_reviews
+              (mentoring_id, case_study_id, status)
+            VALUES (?, ?, 'under_review')
+          `,
           [mentoring.id, caseStudies[0].id],
         );
 
@@ -144,34 +131,29 @@ router.get(
 
       const [mentorings] = await db.query(
         `
-                SELECT
-                    m.id AS mentoring_id,
-                    m.student_id,
-                    u.name AS student_name,
-                    u.campus AS student_campus,
-                    u.profile_image AS student_profile_image,
-                    m.mentor_id,
-                    m.course_id,
-                    c.name AS course_name,
-                    m.from_session,
-                    COALESCE(
-                        m.to_session,
-                        m.from_session
-                    ) AS to_session,
-                    m.include_final_project,
-                    m.start_at,
-                    m.deadline_at,
-                    m.ended_at,
-                    m.status
-                FROM mentorings m
-                JOIN users u
-                    ON u.id = m.student_id
-                JOIN courses c
-                    ON c.id = m.course_id
-                WHERE m.id = ?
-                AND m.mentor_id = ?
-                LIMIT 1
-                `,
+          SELECT
+            m.id AS mentoring_id,
+            m.student_id,
+            u.name AS student_name,
+            u.campus AS student_campus,
+            u.profile_image AS student_profile_image,
+            m.mentor_id,
+            m.course_id,
+            c.name AS course_name,
+            m.from_session,
+            COALESCE(m.to_session, m.from_session) AS to_session,
+            m.include_final_project,
+            m.start_at,
+            m.deadline_at,
+            m.ended_at,
+            m.status
+          FROM mentorings m
+          JOIN users u ON u.id = m.student_id
+          JOIN courses c ON c.id = m.course_id
+          WHERE m.id = ?
+          AND m.mentor_id = ?
+          LIMIT 1
+        `,
         [mentoringId, mentorId],
       );
 
@@ -191,16 +173,11 @@ router.get(
 
       const [caseStudies] = await db.query(
         `
-                SELECT
-                    id,
-                    course_id,
-                    title,
-                    scenario,
-                    task_description
-                FROM case_studies
-                WHERE course_id = ?
-                LIMIT 1
-                `,
+          SELECT id, course_id, title, scenario, task_description
+          FROM case_studies
+          WHERE course_id = ?
+          LIMIT 1
+        `,
         [mentoring.course_id],
       );
 
@@ -214,16 +191,16 @@ router.get(
 
       const [reviews] = await db.query(
         `
-                SELECT
-                    id,
-                    mentoring_id,
-                    case_study_id,
-                    status,
-                    reviewed_at
-                FROM case_study_reviews
-                WHERE mentoring_id = ?
-                LIMIT 1
-                `,
+          SELECT
+            id,
+            mentoring_id,
+            case_study_id,
+            status,
+            reviewed_at
+          FROM case_study_reviews
+          WHERE mentoring_id = ?
+          LIMIT 1
+        `,
         [mentoringId],
       );
 
@@ -234,16 +211,10 @@ router.get(
       } else {
         const [result] = await db.query(
           `
-                    INSERT INTO case_study_reviews
-                    (
-                        mentoring_id,
-                        case_study_id,
-                        status
-                    )
-                    VALUES (
-                        ?, ?, 'under_review'
-                    )
-                    `,
+            INSERT INTO case_study_reviews
+              (mentoring_id, case_study_id, status)
+            VALUES (?, ?, 'under_review')
+          `,
           [mentoringId, caseStudy.id],
         );
 
@@ -272,7 +243,8 @@ router.get(
 );
 
 router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
-  const connection = await db.getConnection();
+  let connection;
+  let transactionStarted = false;
 
   try {
     if (req.user.role !== "mentor") {
@@ -283,8 +255,17 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
 
     const mentorId = req.user.id;
     const reviewId = Number(req.params.reviewId);
+    const { status } = req.body ?? {};
 
-    const { status } = req.body;
+    if (
+      !Number.isSafeInteger(reviewId) ||
+      reviewId <= 0 ||
+      reviewId > 2147483647
+    ) {
+      return res.status(400).json({
+        message: "Invalid review ID",
+      });
+    }
 
     if (!["approved", "not_approved"].includes(status)) {
       return res.status(400).json({
@@ -292,35 +273,68 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
       });
     }
 
-    await connection.beginTransaction();
+    connection = await db.getConnection();
 
-    const [reviews] = await connection.query(
+    const [references] = await connection.query(
       `
-                SELECT
-                    csr.id,
-                    csr.status,
-                    csr.mentoring_id,
-                    m.mentor_id,
-                    m.student_id,
-                    c.name AS course_name
-                FROM case_study_reviews csr
-                JOIN mentorings m
-                    ON m.id =
-                    csr.mentoring_id
-                JOIN courses c
-                    ON c.id =
-                    m.course_id
-                WHERE csr.id = ?
-                AND m.mentor_id = ?
-                LIMIT 1
-                FOR UPDATE
-                `,
+        SELECT csr.mentoring_id
+        FROM case_study_reviews csr
+        JOIN mentorings m ON m.id = csr.mentoring_id
+        WHERE csr.id = ?
+        AND m.mentor_id = ?
+        LIMIT 1
+      `,
       [reviewId, mentorId],
     );
 
-    if (reviews.length === 0) {
-      await connection.rollback();
+    if (references.length === 0) {
+      return res.status(404).json({
+        message: "Review not found",
+      });
+    }
 
+    const mentoringId = references[0].mentoring_id;
+
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [mentorings] = await connection.query(
+      `
+        SELECT
+          id,
+          student_id,
+          course_id,
+          status,
+          include_final_project,
+          (deadline_at < NOW()) AS deadline_passed
+        FROM mentorings
+        WHERE id = ?
+        AND mentor_id = ?
+        FOR UPDATE
+      `,
+      [mentoringId, mentorId],
+    );
+
+    if (mentorings.length === 0) {
+      return res.status(404).json({
+        message: "Mentoring not found",
+      });
+    }
+
+    const mentoring = mentorings[0];
+
+    const [reviews] = await connection.query(
+      `
+        SELECT id, status, mentoring_id
+        FROM case_study_reviews
+        WHERE id = ?
+        AND mentoring_id = ?
+        FOR UPDATE
+      `,
+      [reviewId, mentoringId],
+    );
+
+    if (reviews.length === 0) {
       return res.status(404).json({
         message: "Review not found",
       });
@@ -328,36 +342,65 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
 
     const review = reviews[0];
 
-    if (review.status === "approved" || review.status === "not_approved") {
-      await connection.rollback();
-
+    if (
+      review.status === "approved" ||
+      review.status === "not_approved"
+    ) {
       return res.status(400).json({
         message: "This review has already been finalized",
       });
     }
 
-    await connection.query(
+    if (
+      mentoring.status !== "active" ||
+      Number(mentoring.deadline_passed) === 1
+    ) {
+      return res.status(409).json({
+        message: "This mentoring is no longer active",
+      });
+    }
+
+    if (Number(mentoring.include_final_project) !== 1) {
+      return res.status(400).json({
+        message: "This mentoring does not include a final project",
+      });
+    }
+
+    const [courses] = await connection.query(
       `
-                UPDATE case_study_reviews
-                SET
-                    status = ?,
-                    reviewed_at = NOW()
-                WHERE id = ?
-                `,
-      [status, reviewId],
+        SELECT name
+        FROM courses
+        WHERE id = ?
+        LIMIT 1
+      `,
+      [mentoring.course_id],
     );
+
+    if (courses.length === 0) {
+      throw new Error("Course not found");
+    }
+
+    const courseName = courses[0].name;
 
     await connection.query(
       `
-                UPDATE mentorings
-                SET
-                    status = 'completed',
-                    ended_at = NOW()
-                WHERE id = ?
-                AND status = 'active'
-                `,
-      [review.mentoring_id],
+        UPDATE case_study_reviews
+        SET status = ?, reviewed_at = NOW()
+        WHERE id = ?
+      `,
+      [status, reviewId],
     );
+
+    const transitionStatus = await transitionMentoring(
+      connection,
+      mentoringId,
+    );
+
+    if (transitionStatus !== "completed") {
+      return res.status(409).json({
+        message: "Mentoring could not be completed or its deadline has passed",
+      });
+    }
 
     const notificationTitle =
       status === "approved"
@@ -366,30 +409,25 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
 
     const notificationMessage =
       status === "approved"
-        ? `${review.course_name} · Your case study was approved. You can claim your certificate now.`
-        : `${review.course_name} · You can request a new mentor if you want to retry.`;
+        ? `${courseName} · Your case study was approved. You can claim your certificate now.`
+        : `${courseName} · You can request a new mentor if you want to retry.`;
 
-    await connection.query(
-      `
-                INSERT INTO notifications
-                (
-                    user_id,
-                    type,
-                    title,
-                    message,
-                    is_read
-                )
-                VALUES (?, ?, ?, ?, 0)
-                `,
-      [
-        review.student_id,
-        status === "approved" ? "case_approved" : "case_not_approved",
-        notificationTitle,
-        notificationMessage,
-      ],
+    const notificationType =
+      status === "approved"
+        ? "case_approved"
+        : "case_not_approved";
+
+    await createNotificationOnce(
+      connection,
+      mentoring.student_id,
+      notificationType,
+      notificationTitle,
+      notificationMessage,
+      `${notificationType}:${reviewId}`,
     );
 
     await connection.commit();
+    transactionStarted = false;
 
     return res.status(200).json({
       message:
@@ -399,15 +437,29 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
       status,
     });
   } catch (error) {
-    await connection.rollback();
-
     console.error(error);
 
     return res.status(500).json({
       message: "Failed to update case study review",
     });
   } finally {
-    connection.release();
+    if (connection) {
+      let reusable = true;
+
+      if (transactionStarted) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          reusable = false;
+          connection.destroy();
+          console.error("Review rollback error:", rollbackError);
+        }
+      }
+
+      if (reusable) {
+        connection.release();
+      }
+    }
   }
 });
 
