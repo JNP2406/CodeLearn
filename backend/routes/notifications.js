@@ -143,7 +143,29 @@ router.patch("/read-all", authMiddleware, async (req, res) => {
 
 router.patch("/:notificationId/read", authMiddleware, async (req, res) => {
   try {
-    const notificationId = Number(req.params.notificationId);
+    const rawId = req.params.notificationId;
+
+    if (
+      typeof rawId !== "string" ||
+      rawId.length === 0 ||
+      /[^0-9]/.test(rawId)
+    ) {
+      return res.status(400).json({
+        message: "Invalid notification ID",
+      });
+    }
+
+    const notificationId = Number(rawId);
+
+    if (
+      !Number.isSafeInteger(notificationId) ||
+      notificationId <= 0 ||
+      notificationId > 2147483647
+    ) {
+      return res.status(400).json({
+        message: "Invalid notification ID",
+      });
+    }
 
     const [rows] = await db.query(
       `

@@ -42,26 +42,38 @@ class NotificationActivity : AppCompatActivity() {
             finish()
         }
 
-        viewModel.loadNotifications(token)
+        }
+
+    override fun onResume() {
+        super.onResume()
+
+        if (token.isNotBlank()) {
+            viewModel.loadNotifications(token)
+        } else {
+            finish()
+        }
     }
 
     private fun setupHeader() {
         findViewById<TextView>(R.id.tvSubtitle).text = if (sessionManager.getRole() == "mentor") {
             "New requests and mentoring that has ended."
         } else {
-            "Request updates, finished mentoring, and a reminder one day before a session ends."
+            "Request updates, finished mentoring, final project results, and session deadline reminders."
         }
     }
 
     private fun setupObservers() {
         viewModel.notifications.observe(this) {
             renderNotifications(it)
+            updateNotificationState()
+        }
 
-            if (it.any { notification ->
-                    notification.is_read == 0
-                }) {
-                viewModel.markAllRead(token)
-            }
+        viewModel.loading.observe(this) {
+            updateNotificationState()
+        }
+
+        viewModel.loadError.observe(this) {
+            updateNotificationState()
         }
 
         viewModel.message.observe(this) {
@@ -69,6 +81,29 @@ class NotificationActivity : AppCompatActivity() {
                 Toast.makeText(this, it, Toast.LENGTH_SHORT).show()
 
                 viewModel.clearMessage()
+            }
+        }
+    }
+
+    private fun updateNotificationState() {
+        val empty = findViewById<TextView>(R.id.tvEmptyNotifications)
+        val hasNotifications = !viewModel.notifications.value.isNullOrEmpty()
+
+        empty.visibility = if (hasNotifications) {
+            View.GONE
+        } else {
+            View.VISIBLE
+        }
+
+        empty.text = when {
+            viewModel.loading.value == true -> "Loading notifications..."
+            viewModel.loadError.value == true -> "Failed to load notifications. Tap to retry."
+            else -> "No notifications yet."
+        }
+
+        empty.setOnClickListener {
+            if (viewModel.loadError.value == true && token.isNotBlank()) {
+                viewModel.loadNotifications(token)
             }
         }
     }
