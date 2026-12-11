@@ -36,10 +36,7 @@ app.use(
   express.static(path.join(__dirname, "uploads", "materials")),
 );
 
-app.use(
-  "/certificates",
-  express.static(path.join(__dirname, "uploads", "certificates")),
-);
+app.use("/certificates", require("./routes/studentCertificatePdf"));
 
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 

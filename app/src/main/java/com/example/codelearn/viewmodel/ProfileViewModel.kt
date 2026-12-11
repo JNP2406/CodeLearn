@@ -10,6 +10,7 @@ import com.example.codelearn.data.repository.ProfileRepository
 import com.example.codelearn.model.ProfileSpecialization
 import com.example.codelearn.model.ProfileUser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -27,6 +28,18 @@ class ProfileViewModel : ViewModel() {
 
     private val _certificates = MutableLiveData<List<StudentCertificateResponse>>(emptyList())
     val certificates: LiveData<List<StudentCertificateResponse>> = _certificates
+
+    private val _studentCertificateLoading = MutableLiveData(false)
+    val studentCertificateLoading: LiveData<Boolean> =
+        _studentCertificateLoading
+
+    private val _studentCertificateError = MutableLiveData(false)
+    val studentCertificateError: LiveData<Boolean> =
+        _studentCertificateError
+
+    private var studentCertificateJob: Job? = null
+    private var studentCertificateRequest = 0L
+    private var studentCertificateToken: String? = null
 
     private val _mentorCertificates = MutableLiveData<List<MentorCertificateResponse>>(emptyList())
     val mentorCertificates: LiveData<List<MentorCertificateResponse>> = _mentorCertificates
@@ -69,14 +82,55 @@ class ProfileViewModel : ViewModel() {
     }
 
     fun loadCertificates(token: String) {
-        viewModelScope.launch {
+        val request = ++studentCertificateRequest
+
+        studentCertificateJob?.cancel()
+
+        if (studentCertificateToken != token) {
+            studentCertificateToken = token
+            _certificates.value = emptyList()
+        }
+
+        _studentCertificateError.value = false
+
+        if (token.isBlank()) {
+            _studentCertificateLoading.value = false
+            return
+        }
+
+        _studentCertificateLoading.value = true
+
+        studentCertificateJob = viewModelScope.launch {
             try {
                 val response = repository.getCertificates(token)
+                val body = response.body()
 
-                if (response.isSuccessful) {
-                    _certificates.value = response.body()?.certificates ?: emptyList()
+                if (request != studentCertificateRequest) {
+                    return@launch
                 }
-            } catch (_: Exception) {
+
+                if (response.isSuccessful && body != null) {
+                    _certificates.value = body.certificates
+                } else {
+                    _studentCertificateError.value = true
+
+                    _message.value = parseErrorMessage(
+                        response.errorBody()?.string(),
+                        "Failed to load certificates"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (request == studentCertificateRequest) {
+                    _studentCertificateError.value = true
+                    _message.value =
+                        e.message ?: "Failed to load certificates"
+                }
+            } finally {
+                if (request == studentCertificateRequest) {
+                    _studentCertificateLoading.value = false
+                }
             }
         }
     }

@@ -1,9 +1,7 @@
 package com.example.codelearn.ui.student
 
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.LinearLayout
@@ -13,7 +11,6 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import com.example.codelearn.R
 import com.example.codelearn.data.local.SessionManager
-import com.example.codelearn.data.remote.ApiClient
 import com.example.codelearn.data.remote.CaseStudyResponse
 import com.example.codelearn.data.remote.StudentCertificateResponse
 import com.example.codelearn.util.ActivityConfig
@@ -58,12 +55,13 @@ class CaseStudyActivity : AppCompatActivity() {
 
         courseId = intent.getIntExtra("COURSE_ID", -1)
 
-        if (courseId == -1) {
+        if (courseId <= 0) {
             finish()
             return
         }
 
         bindViews()
+        updateClaimButton()
         setupListeners()
         setupObservers()
     }
@@ -109,37 +107,57 @@ class CaseStudyActivity : AppCompatActivity() {
     }
 
     private fun setupObservers() {
-
         caseStudyViewModel.caseStudy.observe(this) { result ->
-
             result.onSuccess { response ->
-
                 showCaseStudy(response)
             }
 
             result.onFailure { error ->
+                canClaimCertificate = false
+                updateClaimButton()
+
+                tvCertificateStatus.text =
+                    "Failed to load certificate eligibility."
 
                 Toast.makeText(
-                    this, error.message ?: "Failed to load case study", Toast.LENGTH_LONG
+                    this,
+                    error.message ?: "Failed to load case study",
+                    Toast.LENGTH_LONG
                 ).show()
             }
         }
 
+        certificateViewModel.claimLoading.observe(this) {
+            updateClaimButton()
+        }
+
         certificateViewModel.claimResult.observe(this) { result ->
+            if (result == null) return@observe
+
+            certificateViewModel.clearClaimResult()
 
             result.onSuccess { response ->
+                Toast.makeText(
+                    this,
+                    response.message,
+                    Toast.LENGTH_SHORT
+                ).show()
 
-                Toast.makeText(this, "Certificate claimed successfully", Toast.LENGTH_SHORT).show()
+                tvCertificateStatus.text =
+                    "Certificate claimed. You can also open it from your profile."
 
                 openCertificate(response.certificate)
             }
 
             result.onFailure { error ->
-
                 Toast.makeText(
-                    this, error.message ?: "Failed to claim certificate", Toast.LENGTH_LONG
+                    this,
+                    error.message ?: "Failed to claim certificate",
+                    Toast.LENGTH_LONG
                 ).show()
             }
+
+            updateClaimButton()
         }
     }
 
@@ -152,22 +170,44 @@ class CaseStudyActivity : AppCompatActivity() {
             return
         }
 
+        canClaimCertificate = false
+        updateClaimButton()
+
         caseStudyViewModel.loadCaseStudy(token, courseId)
     }
 
     private fun claimCertificate() {
+        if (!canClaimCertificate) return
+        if (certificateViewModel.claimLoading.value == true) return
 
         val token = sessionManager.getToken()
 
-        if (token.isNullOrEmpty()) {
+        if (token.isNullOrBlank()) {
+            finish()
             return
         }
 
-        btnClaimCertificate.isEnabled = false
-
-        btnClaimCertificate.text = "Claiming..."
-
         certificateViewModel.claimCertificate(token, courseId)
+    }
+
+    private fun updateClaimButton() {
+        val loading = certificateViewModel.claimLoading.value == true
+        val enabled = canClaimCertificate && !loading
+
+        btnClaimCertificate.isEnabled = enabled
+
+        btnClaimCertificate.text = if (loading) {
+            "Claiming..."
+        } else {
+            "Claim your certificate"
+        }
+
+        btnClaimCertificate.backgroundTintList =
+            ColorStateList.valueOf(
+                Color.parseColor(
+                    if (enabled) "#2F6FED" else "#B8BDC7"
+                )
+            )
     }
 
     private fun showCaseStudy(response: CaseStudyResponse) {
@@ -186,11 +226,7 @@ class CaseStudyActivity : AppCompatActivity() {
 
         tvApprovalBadge.visibility = View.GONE
 
-        btnClaimCertificate.text = "Claim your certificate"
-
-        btnClaimCertificate.isEnabled = false
-
-        btnClaimCertificate.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#B8BDC7"))
+        updateClaimButton()
 
         if (mentoring == null) {
 
@@ -240,12 +276,15 @@ class CaseStudyActivity : AppCompatActivity() {
                 tvCertificateStatus.text =
                     "Your mentor approved your case study. You can claim your certificate now."
 
-                canClaimCertificate = true
+                canClaimCertificate =
+                    mentoring.status == "completed"
 
-                btnClaimCertificate.isEnabled = true
+                if (!canClaimCertificate) {
+                    tvCertificateStatus.text =
+                        "Your mentoring must be completed before claiming the certificate."
+                }
 
-                btnClaimCertificate.backgroundTintList =
-                    ColorStateList.valueOf(Color.parseColor("#2F6FED"))
+                updateClaimButton()
             }
 
             "not_approved" -> {
@@ -261,20 +300,10 @@ class CaseStudyActivity : AppCompatActivity() {
     }
 
     private fun openCertificate(certificate: StudentCertificateResponse) {
-        val pdfUrl = certificate.pdf_url
-
-        if (pdfUrl.isNullOrBlank()) {
-            Toast.makeText(this, "Certificate PDF not found", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val finalUrl = ApiClient.resolveUrl(pdfUrl)
-
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(finalUrl))
-            startActivity(intent)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Cannot open certificate", Toast.LENGTH_SHORT).show()
-        }
+        com.example.codelearn.util.StudentCertificatePdfHelper.open(
+            activity = this,
+            pdfUrl = certificate.pdf_url,
+            getToken = { sessionManager.getToken() }
+        )
     }
 }

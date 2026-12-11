@@ -66,8 +66,7 @@ class StudentProfileActivity : AppCompatActivity() {
         setupClicks()
         setupNavigation()
 
-        viewModel.loadProfile(token)
-        viewModel.loadCertificates(token)
+        // Initial data is loaded in onResume().
     }
 
     override fun onResume() {
@@ -87,6 +86,15 @@ class StudentProfileActivity : AppCompatActivity() {
 
         viewModel.certificates.observe(this) { certificates ->
             renderCertificates(certificates)
+            updateCertificateState()
+        }
+
+        viewModel.studentCertificateLoading.observe(this) {
+            updateCertificateState()
+        }
+
+        viewModel.studentCertificateError.observe(this) {
+            updateCertificateState()
         }
 
         viewModel.message.observe(this) { message ->
@@ -150,6 +158,40 @@ class StudentProfileActivity : AppCompatActivity() {
             coverImage.setImageDrawable(null)
 
             coverImage.setBackgroundResource(R.drawable.bg_student_cover)
+        }
+    }
+
+    private fun updateCertificateState() {
+        val emptyText =
+            findViewById<TextView>(R.id.tvEmptyCertificates)
+
+        val hasCertificates =
+            !viewModel.certificates.value.isNullOrEmpty()
+
+        emptyText.visibility = if (hasCertificates) {
+            View.GONE
+        } else {
+            View.VISIBLE
+        }
+
+        emptyText.text = when {
+            viewModel.studentCertificateLoading.value == true ->
+                "Loading certificates..."
+
+            viewModel.studentCertificateError.value == true ->
+                "Failed to load certificates. Tap to retry."
+
+            else ->
+                "No certificates yet."
+        }
+
+        emptyText.setOnClickListener {
+            if (
+                viewModel.studentCertificateError.value == true &&
+                token.isNotBlank()
+            ) {
+                viewModel.loadCertificates(token)
+            }
         }
     }
 
@@ -306,21 +348,11 @@ class StudentProfileActivity : AppCompatActivity() {
     }
 
     private fun openCertificate(certificate: StudentCertificateResponse) {
-        val path = certificate.pdf_url
-
-        if (path.isNullOrBlank()) {
-            Toast.makeText(this, "Certificate file unavailable", Toast.LENGTH_SHORT).show()
-
-            return
-        }
-
-        val url = buildUrl(path)
-
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: Exception) {
-            Toast.makeText(this, "Cannot open certificate", Toast.LENGTH_SHORT).show()
-        }
+        com.example.codelearn.util.StudentCertificatePdfHelper.open(
+            activity = this,
+            pdfUrl = certificate.pdf_url,
+            getToken = { sessionManager.getToken() }
+        )
     }
 
     private fun buildUrl(path: String): String {
