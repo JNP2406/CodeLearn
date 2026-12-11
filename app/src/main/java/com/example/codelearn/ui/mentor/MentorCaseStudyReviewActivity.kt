@@ -43,6 +43,7 @@ class MentorCaseStudyReviewActivity : AppCompatActivity() {
             return
         }
 
+        hideReviewActions()
         setupObservers()
         setupClicks()
 
@@ -51,7 +52,14 @@ class MentorCaseStudyReviewActivity : AppCompatActivity() {
 
     private fun setupObservers() {
         viewModel.data.observe(this) {
-            renderData(it)
+            if (it == null) {
+                hideReviewActions()
+
+                findViewById<TextView>(R.id.tvReviewStatus).text =
+                    "Review not available"
+            } else {
+                renderData(it)
+            }
         }
 
         viewModel.message.observe(this) {
@@ -64,6 +72,7 @@ class MentorCaseStudyReviewActivity : AppCompatActivity() {
 
         viewModel.reviewFinished.observe(this) {
             if (it) {
+                viewModel.clearReviewFinished()
                 viewModel.loadCaseStudy(token, mentoringId)
             }
         }
@@ -87,8 +96,21 @@ class MentorCaseStudyReviewActivity : AppCompatActivity() {
         }
     }
 
+    private fun hideReviewActions() {
+        reviewId = -1
+
+        findViewById<LinearLayout>(
+            R.id.actionContainer
+        ).visibility = View.GONE
+    }
+
     private fun renderData(data: MentorCaseStudyResponse) {
-        reviewId = data.review.id
+        reviewId =
+            if (data.can_review && data.review.status == "under_review") {
+                data.review.id
+            } else {
+                -1
+            }
 
         findViewById<TextView>(R.id.tvStudent).text =
             "${data.mentoring.student_name ?: "Student"} · ${data.mentoring.course_name}"
@@ -102,7 +124,12 @@ class MentorCaseStudyReviewActivity : AppCompatActivity() {
         val status = data.review.status
 
         findViewById<TextView>(R.id.tvReviewStatus).text = when (status) {
-            "under_review" -> "Waiting for your review"
+            "under_review" ->
+                if (data.can_review) {
+                    "Waiting for your review"
+                } else {
+                    "Review is not currently available"
+                }
 
             "approved" -> "Approved"
 
@@ -112,7 +139,7 @@ class MentorCaseStudyReviewActivity : AppCompatActivity() {
         }
 
         findViewById<LinearLayout>(R.id.actionContainer).visibility =
-            if (status == "under_review") {
+            if (status == "under_review" && data.can_review) {
                 View.VISIBLE
             } else {
                 View.GONE

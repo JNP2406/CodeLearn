@@ -3,7 +3,8 @@ package com.example.codelearn.model
 data class MentorCaseStudyResponse(
     val mentoring: MentorCaseStudyMentoring,
     val case_study: MentorCaseStudy,
-    val review: MentorCaseStudyReview
+    val review: MentorCaseStudyReview,
+    val can_review: Boolean = false
 )
 
 data class MentorCaseStudyMentoring(

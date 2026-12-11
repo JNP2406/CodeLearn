@@ -202,8 +202,19 @@ class CaseStudyActivity : AppCompatActivity() {
 
         if (review == null) {
 
-            tvCertificateStatus.text =
-                "Your mentoring is active. Send your completed case study to ${mentoring.mentor_name} through chat for review."
+            tvCertificateStatus.text = when (mentoring.status) {
+                "active" ->
+                    "Complete all required sessions before review becomes available. Send your completed case study through chat."
+
+                "expired" ->
+                    "Your mentoring has expired. Request a new mentor to continue."
+
+                "completed" ->
+                    "This mentoring has ended without an available review."
+
+                else ->
+                    "Final project review is not available yet."
+            }
 
             return
         }

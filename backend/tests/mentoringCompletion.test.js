@@ -397,8 +397,48 @@ async function runTests() {
       expected: "completed"
     });
 
+    await test("Approved review without passed sessions remains active", {
+      from: 1,
+      to: 5,
+      completed: [],
+      finalProject: true,
+      reviewStatus: "approved"
+    });
+
+    await test("Not approved review with missing sessions remains active", {
+      from: 1,
+      to: 5,
+      completed: [1, 2, 4, 5],
+      finalProject: true,
+      reviewStatus: "not_approved"
+    });
+
+    await test("Finalized review cannot bypass invalid session range", {
+      from: 5,
+      to: 1,
+      completed: [1, 2, 3, 4, 5],
+      finalProject: true,
+      reviewStatus: "approved"
+    });
+
+    await test("Finalized review cannot bypass missing required session", {
+      from: 1,
+      to: 6,
+      completed: [1, 2, 3, 4, 5],
+      finalProject: true,
+      reviewStatus: "approved"
+    });
+
+    await test("Under review remains active after all sessions passed", {
+      from: 1,
+      to: 5,
+      completed: [1, 2, 3, 4, 5],
+      finalProject: true,
+      reviewStatus: "under_review"
+    });
+
     console.log("\n==============================");
-    console.log(`RESULT: ${passed}/13 TESTS PASSED`);
+    console.log(`RESULT: ${passed}/18 TESTS PASSED`);
     console.log("==============================");
 
   } finally {

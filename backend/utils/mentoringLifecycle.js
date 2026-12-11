@@ -1,5 +1,8 @@
 const db = require("../db");
 const { createNotificationOnce } = require("./notificationService");
+const {
+  SESSION_COMPLETION_CONDITION,
+} = require("./sessionCompletion");
 
 async function transitionMentoring(connection, mentoringId) {
   const [active] = await connection.query(
@@ -27,33 +30,18 @@ async function transitionMentoring(connection, mentoringId) {
        SET m.status = 'completed', m.ended_at = NOW()
        WHERE m.id = ? AND m.status = 'active'
          AND m.deadline_at >= NOW()
+         AND (${SESSION_COMPLETION_CONDITION})
          AND (
-           (
-             COALESCE(m.include_final_project, 0) = 0
-             AND m.from_session >= 1
-             AND COALESCE(m.to_session, m.from_session) >= m.from_session
-             AND (
-               SELECT COUNT(DISTINCT s.session_number)
-               FROM sessions s
-               JOIN session_progress sp
-                 ON sp.session_id = s.id
-                 AND sp.student_id = m.student_id
-               WHERE s.course_id = m.course_id
-                 AND s.session_number BETWEEN
-                   m.from_session
-                   AND COALESCE(m.to_session, m.from_session)
-                 AND sp.status = 'passed'
-             ) = (
-               COALESCE(m.to_session, m.from_session)
-               - m.from_session + 1
+           COALESCE(m.include_final_project, 0) = 0
+           OR (
+             m.include_final_project = 1
+             AND EXISTS (
+               SELECT 1
+               FROM case_study_reviews csr
+               WHERE csr.mentoring_id = m.id
+                 AND csr.status IN ('approved', 'not_approved')
              )
            )
-           OR
-           (m.include_final_project = 1 AND EXISTS (
-             SELECT 1 FROM case_study_reviews csr
-             WHERE csr.mentoring_id = m.id
-               AND csr.status IN ('approved', 'not_approved')
-           ))
          )`,
       [mentoringId],
     );

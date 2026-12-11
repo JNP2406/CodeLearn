@@ -3,8 +3,30 @@ const db = require("../db");
 const authMiddleware = require("../middleware/authMiddleware");
 const { createNotificationOnce } = require("../utils/notificationService");
 const { transitionMentoring } = require("../utils/mentoringLifecycle");
+const {
+  getOrCreateCaseStudyReview,
+} = require("../utils/caseStudyReview");
+
+const {
+  hasCompletedMentoringSessions,
+  SESSION_COMPLETION_CONDITION,
+} = require("../utils/sessionCompletion");
 
 const router = express.Router();
+
+function parsePositiveId(value) {
+  if (typeof value !== "string" || !/^[0-9]+$/.test(value)) {
+    return null;
+  }
+
+  const id = Number(value);
+
+  return Number.isSafeInteger(id) &&
+    id > 0 &&
+    id <= 2147483647
+    ? id
+    : null;
+}
 
 router.get("/course/:courseId", authMiddleware, async (req, res) => {
   try {
@@ -15,7 +37,13 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
     }
 
     const studentId = req.user.id;
-    const courseId = Number(req.params.courseId);
+    const courseId = parsePositiveId(req.params.courseId);
+
+    if (courseId === null) {
+      return res.status(400).json({
+        message: "Invalid course ID",
+      });
+    }
 
     const [caseStudies] = await db.query(
       `
@@ -64,41 +92,11 @@ router.get("/course/:courseId", authMiddleware, async (req, res) => {
     if (mentorings.length > 0) {
       mentoring = mentorings[0];
 
-      const [reviews] = await db.query(
-        `
-          SELECT
-            id,
-            mentoring_id,
-            case_study_id,
-            status,
-            reviewed_at
-          FROM case_study_reviews
-          WHERE mentoring_id = ?
-          LIMIT 1
-        `,
-        [mentoring.id],
+      review = await getOrCreateCaseStudyReview(
+        db,
+        mentoring.id,
+        caseStudies[0].id,
       );
-
-      if (reviews.length > 0) {
-        review = reviews[0];
-      } else if (mentoring.status === "active") {
-        const [result] = await db.query(
-          `
-            INSERT INTO case_study_reviews
-              (mentoring_id, case_study_id, status)
-            VALUES (?, ?, 'under_review')
-          `,
-          [mentoring.id, caseStudies[0].id],
-        );
-
-        review = {
-          id: result.insertId,
-          mentoring_id: mentoring.id,
-          case_study_id: caseStudies[0].id,
-          status: "under_review",
-          reviewed_at: null,
-        };
-      }
     }
 
     return res.status(200).json({
@@ -127,7 +125,13 @@ router.get(
       }
 
       const mentorId = req.user.id;
-      const mentoringId = Number(req.params.mentoringId);
+      const mentoringId = parsePositiveId(req.params.mentoringId);
+
+      if (mentoringId === null) {
+        return res.status(400).json({
+          message: "Invalid mentoring ID",
+        });
+      }
 
       const [mentorings] = await db.query(
         `
@@ -189,48 +193,44 @@ router.get(
 
       const caseStudy = caseStudies[0];
 
-      const [reviews] = await db.query(
-        `
-          SELECT
-            id,
-            mentoring_id,
-            case_study_id,
-            status,
-            reviewed_at
-          FROM case_study_reviews
-          WHERE mentoring_id = ?
-          LIMIT 1
-        `,
-        [mentoringId],
+      const review = await getOrCreateCaseStudyReview(
+        db,
+        mentoringId,
+        caseStudy.id,
       );
 
-      let review;
-
-      if (reviews.length > 0) {
-        review = reviews[0];
-      } else {
-        const [result] = await db.query(
-          `
-            INSERT INTO case_study_reviews
-              (mentoring_id, case_study_id, status)
-            VALUES (?, ?, 'under_review')
-          `,
-          [mentoringId, caseStudy.id],
-        );
-
-        review = {
-          id: result.insertId,
-          mentoring_id: mentoringId,
-          case_study_id: caseStudy.id,
-          status: "under_review",
-          reviewed_at: null,
-        };
+      if (!review) {
+        return res.status(409).json({
+          message: "Final project review is not available yet",
+        });
       }
+
+      const [eligible] = await db.query(
+        `
+          SELECT m.id
+          FROM mentorings m
+          JOIN case_study_reviews csr
+            ON csr.mentoring_id = m.id
+          JOIN case_studies cs
+            ON cs.id = csr.case_study_id
+            AND cs.course_id = m.course_id
+          WHERE m.id = ?
+            AND m.mentor_id = ?
+            AND csr.id = ?
+            AND csr.status = 'under_review'
+            AND m.status = 'active'
+            AND m.include_final_project = 1
+            AND m.deadline_at >= NOW()
+            AND (${SESSION_COMPLETION_CONDITION})
+        `,
+        [mentoringId, mentorId, review.id],
+      );
 
       return res.status(200).json({
         mentoring,
         case_study: caseStudy,
         review,
+        can_review: eligible.length === 1,
       });
     } catch (error) {
       console.error(error);
@@ -254,14 +254,10 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
     }
 
     const mentorId = req.user.id;
-    const reviewId = Number(req.params.reviewId);
+    const reviewId = parsePositiveId(req.params.reviewId);
     const { status } = req.body ?? {};
 
-    if (
-      !Number.isSafeInteger(reviewId) ||
-      reviewId <= 0 ||
-      reviewId > 2147483647
-    ) {
+    if (reviewId === null) {
       return res.status(400).json({
         message: "Invalid review ID",
       });
@@ -351,6 +347,12 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
       });
     }
 
+    if (review.status !== "under_review") {
+      return res.status(409).json({
+        message: "Review is not under review",
+      });
+    }
+
     if (
       mentoring.status !== "active" ||
       Number(mentoring.deadline_passed) === 1
@@ -363,6 +365,18 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
     if (Number(mentoring.include_final_project) !== 1) {
       return res.status(400).json({
         message: "This mentoring does not include a final project",
+      });
+    }
+
+    const sessionsCompleted =
+      await hasCompletedMentoringSessions(
+        connection,
+        mentoringId,
+      );
+
+    if (!sessionsCompleted) {
+      return res.status(403).json({
+        message: "All required sessions must be passed first",
       });
     }
 
@@ -382,14 +396,38 @@ router.patch("/reviews/:reviewId", authMiddleware, async (req, res) => {
 
     const courseName = courses[0].name;
 
-    await connection.query(
+    const [updated] = await connection.query(
       `
-        UPDATE case_study_reviews
-        SET status = ?, reviewed_at = NOW()
-        WHERE id = ?
+        UPDATE case_study_reviews csr
+        JOIN mentorings m
+          ON m.id = csr.mentoring_id
+        JOIN case_studies cs
+          ON cs.id = csr.case_study_id
+          AND cs.course_id = m.course_id
+        SET
+          csr.status = ?,
+          csr.reviewed_at = NOW()
+        WHERE csr.id = ?
+          AND csr.status = 'under_review'
+          AND m.id = ?
+          AND m.mentor_id = ?
+          AND m.status = 'active'
+          AND m.include_final_project = 1
+          AND m.deadline_at >= NOW()
       `,
-      [status, reviewId],
+      [
+        status,
+        reviewId,
+        mentoringId,
+        mentorId,
+      ],
     );
+
+    if (updated.affectedRows !== 1) {
+      return res.status(409).json({
+        message: "Review is no longer eligible for finalization",
+      });
+    }
 
     const transitionStatus = await transitionMentoring(
       connection,
