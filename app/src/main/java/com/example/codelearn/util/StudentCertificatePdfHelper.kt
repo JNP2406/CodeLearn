@@ -1,6 +1,14 @@
 package com.example.codelearn.util
 
 import android.content.ClipData
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import kotlinx.coroutines.NonCancellable
 import android.content.Intent
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -132,6 +140,191 @@ object StudentCertificatePdfHelper {
 
                 opening.remove(activity)
             }
+        }
+    }
+
+    suspend fun generateThumbnail(
+        context: Context,
+        pdfUrl: String?,
+        token: String
+    ): Bitmap = withDownloadedPdf(
+        context,
+        pdfUrl,
+        token
+    ) { file ->
+        val descriptor = ParcelFileDescriptor.open(
+            file,
+            ParcelFileDescriptor.MODE_READ_ONLY
+        )
+
+        val renderer = try {
+            PdfRenderer(descriptor)
+        } catch (e: Exception) {
+            descriptor.close()
+            throw e
+        }
+
+        renderer.use { pdf ->
+            check(pdf.pageCount > 0) {
+                "Certificate has no pages"
+            }
+
+            pdf.openPage(0).use { page ->
+                val scale = 1200f /
+                    maxOf(page.width, page.height)
+
+                val width = maxOf(
+                    1,
+                    (page.width * scale).toInt()
+                )
+
+                val height = maxOf(
+                    1,
+                    (page.height * scale).toInt()
+                )
+
+                val bitmap = Bitmap.createBitmap(
+                    width,
+                    height,
+                    Bitmap.Config.ARGB_8888
+                )
+
+                try {
+                    bitmap.eraseColor(Color.WHITE)
+
+                    page.render(
+                        bitmap,
+                        null,
+                        null,
+                        PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                    )
+
+                    bitmap
+                } catch (e: Exception) {
+                    bitmap.recycle()
+                    throw e
+                }
+            }
+        }
+    }
+
+    suspend fun saveToUri(
+        context: Context,
+        pdfUrl: String?,
+        destination: Uri,
+        getToken: () -> String?
+    ) {
+        var saved = false
+
+        try {
+            val token = getToken()
+
+            check(!token.isNullOrBlank()) {
+                "Please sign in again"
+            }
+
+            withDownloadedPdf(
+                context,
+                pdfUrl,
+                token
+            ) { file ->
+                check(getToken() == token) {
+                    "Session changed. Please sign in again."
+                }
+
+                val stream = context.contentResolver
+                    .openOutputStream(destination, "w")
+                    ?: error("Cannot save certificate")
+
+                stream.use { output ->
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(8192)
+
+                        while (true) {
+                            currentCoroutineContext()
+                                .ensureActive()
+
+                            val count = input.read(buffer)
+
+                            if (count == -1) break
+
+                            check(getToken() == token) {
+                                "Session changed"
+                            }
+
+                            output.write(buffer, 0, count)
+                        }
+
+                        output.flush()
+                    }
+                }
+
+                check(getToken() == token) {
+                    "Session changed"
+                }
+
+                saved = true
+            }
+
+        } finally {
+            if (!saved) {
+                discardDestination(context, destination)
+            }
+        }
+    }
+
+    suspend fun discardDestination(
+        context: Context,
+        destination: Uri
+    ) = withContext(
+        NonCancellable + Dispatchers.IO
+    ) {
+        runCatching {
+            DocumentsContract.deleteDocument(
+                context.contentResolver,
+                destination
+            )
+        }
+
+        Unit
+    }
+
+    private suspend fun <T> withDownloadedPdf(
+        context: Context,
+        pdfUrl: String?,
+        token: String,
+        action: suspend (File) -> T
+    ): T = withContext(Dispatchers.IO) {
+
+        check(token.isNotBlank()) {
+            "Please sign in again"
+        }
+
+        check(pdfUrl == PDF_PATH) {
+            "Certificate PDF unavailable"
+        }
+
+        val directory = File(
+            context.cacheDir,
+            "student_certificates"
+        )
+
+        check(directory.isDirectory || directory.mkdirs())
+
+        val temporaryFile = File.createTempFile(
+            "certificate-preview-",
+            ".pdf",
+            directory
+        )
+
+        try {
+            download(token, temporaryFile)
+
+            currentCoroutineContext().ensureActive()
+
+            action(temporaryFile)
+        } finally {
+            temporaryFile.delete()
         }
     }
 

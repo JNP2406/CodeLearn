@@ -1,4 +1,4 @@
-﻿const assert = require("node:assert/strict");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
 process.chdir(path.resolve(__dirname, ".."));
@@ -9,6 +9,7 @@ const BASE = "http://localhost:3001/api/certificates";
 
 const owner = process.env.CERT_OWNER_TOKEN;
 const other = process.env.CERT_OTHER_TOKEN;
+const unclaimed = process.env.CERT_UNCLAIMED_TOKEN;
 const mentor = process.env.CERT_MENTOR_TOKEN;
 
 let passed = 0;
@@ -185,7 +186,7 @@ async function run() {
   let before;
 
   try {
-    assert.ok(owner && other && mentor);
+    assert.ok(owner && other && mentor && unclaimed);
 
     before = await snapshot();
 
@@ -283,10 +284,37 @@ async function run() {
       other, "/my-certificates"
     );
 
+    const unclaimedList = await api(
+      unclaimed, "/my-certificates"
+    );
+
+    assert.equal(
+      unclaimedList.data.certificates.length,
+      0
+    );
+
     for (const [response, studentId] of [
       [ownerList, 3],
-      [otherList, 5]
+      [otherList, 5],
+      [unclaimedList, 1]
     ]) {
+      for (const certificate of response.data.certificates) {
+        const original = before.student_certificates.find(
+          row => row.id === certificate.id
+        );
+
+        assert.ok(original);
+        assert.equal(certificate.student_id, studentId);
+        assert.equal(certificate.review_id, original.review_id);
+
+        const courses = await query(
+          "SELECT name FROM courses WHERE id = ?",
+          [original.course_id]
+        );
+
+        assert.equal(courses.length, 1);
+        assert.equal(certificate.course_name, courses[0].name);
+      }
       assert.deepEqual(
         response.data.certificates
           .map(row => row.id)
@@ -315,7 +343,7 @@ async function run() {
 
     // TEST 7: Unauthorized claim.
     await api(
-      other,
+      unclaimed,
       "/course/2/claim?student_id=3",
       "POST",
       403
@@ -351,7 +379,17 @@ async function run() {
 
     assert.deepEqual(
       repeated.data.certificate,
-      JSON.parse(JSON.stringify(existing))
+      {
+        ...JSON.parse(JSON.stringify(existing)),
+        course_name: "C"
+      }
+    );
+
+    assert.deepEqual(
+      repeated.data.certificate,
+      ownerList.data.certificates.find(
+        row => row.id === existing.id
+      )
     );
 
     assert.deepEqual(await snapshot(), before);
@@ -421,7 +459,10 @@ async function run() {
 
     assert.deepEqual(
       certificate,
-      JSON.parse(JSON.stringify(rows[0]))
+      {
+        ...JSON.parse(JSON.stringify(rows[0])),
+        course_name: "Python"
+      }
     );
 
     pass("Concurrent REST claims create exactly one owned certificate");
@@ -450,6 +491,21 @@ async function run() {
         row => row.id === certificate.id
       ).length,
       1
+    );
+
+    assert.deepEqual(
+      otherAfter.data.certificates.find(
+        row => row.id === certificate.id
+      ),
+      certificate
+    );
+
+    assert.deepEqual(
+      (await api(
+        unclaimed,
+        "/my-certificates"
+      )).data.certificates,
+      unclaimedList.data.certificates
     );
 
     pass("Newly claimed certificate is visible only to its owner");

@@ -77,7 +77,7 @@ function initializeChatSocket(server) {
 
         const [rows] = await db.query(
           `
-          SELECT id
+          SELECT id, student_id, mentor_id
           FROM mentorings
           WHERE id = ?
           AND (student_id = ? OR mentor_id = ?)
@@ -97,7 +97,13 @@ function initializeChatSocket(server) {
           return;
         }
 
-        await socket.join(`mentoring:${mentoringId}`);
+        const mentoring = rows[0];
+
+        const room = payload?.continuous === true
+          ? `conversation:${mentoring.student_id}:${mentoring.mentor_id}`
+          : `mentoring:${mentoringId}`;
+
+        await socket.join(room);
 
         respond({
           success: true,

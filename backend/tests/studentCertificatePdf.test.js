@@ -1,4 +1,4 @@
-﻿const fs = require("node:fs");
+const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
@@ -69,7 +69,7 @@ async function run() {
     );
 
     assert.ok(
-      !before.some(row => row.student_id === 5)
+      !before.some(row => row.student_id === 1)
     );
 
     console.log("[SETUP] Certificate ownership fixtures verified");

@@ -75,15 +75,11 @@ async function run() {
 
   console.log("PASS: Invalid JWT rejected");
 
-  const mentorToken = await login(
-    "mentordemo@codelearn.com",
-    "password123",
-  );
+  const mentorToken = process.env.MENTOR_TOKEN;
+  assert.ok(mentorToken, "MENTOR_TOKEN required");
 
-  const studentToken = await login(
-    "studentdemo@codelearn.com",
-    "password123",
-  );
+  const studentToken = process.env.DEMO_TOKEN;
+  assert.ok(studentToken, "DEMO_TOKEN required");
 
   const mentorSocket = createSocket(mentorToken);
 

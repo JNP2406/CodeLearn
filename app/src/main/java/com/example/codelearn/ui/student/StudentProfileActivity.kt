@@ -1,6 +1,15 @@
 package com.example.codelearn.ui.student
 
 import android.app.Dialog
+import android.graphics.Bitmap
+import android.widget.ProgressBar
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
+import com.example.codelearn.util.StudentCertificatePdfHelper
+import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -39,6 +48,97 @@ class StudentProfileActivity : AppCompatActivity() {
     private var currentProfile: ProfileUser? = null
     private var pendingUploadType: String? = null
 
+    private val thumbnailJobs = mutableListOf<Job>()
+
+    private var pendingCertificateUrl: String? = null
+    private var pendingCertificateOwner = -1
+    private var savingCertificate = false
+
+    private val certificateSavePicker =
+        registerForActivityResult(
+            ActivityResultContracts.CreateDocument(
+                "application/pdf"
+            )
+        ) { uri ->
+            val pdfUrl = pendingCertificateUrl
+            val owner = pendingCertificateOwner
+
+            pendingCertificateUrl = null
+            pendingCertificateOwner = -1
+
+            if (uri == null) {
+                savingCertificate = false
+                return@registerForActivityResult
+            }
+
+            if (
+                pdfUrl.isNullOrBlank() ||
+                owner != sessionManager.getUserId() ||
+                token.isBlank()
+            ) {
+                lifecycleScope.launch {
+                    StudentCertificatePdfHelper
+                        .discardDestination(
+                            applicationContext,
+                            uri
+                        )
+                }
+
+                Toast.makeText(
+                    this,
+                    "Session changed. Please try again.",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                return@registerForActivityResult
+            }
+
+            savingCertificate = true
+
+            val downloadToken = token
+
+            lifecycleScope.launch {
+                try {
+                    Toast.makeText(
+                        this@StudentProfileActivity,
+                        "Downloading certificate...",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
+                    StudentCertificatePdfHelper.saveToUri(
+                        context = applicationContext,
+                        pdfUrl = pdfUrl,
+                        destination = uri,
+                        getToken = {
+                            sessionManager.getToken()
+                                ?.takeIf {
+                                    it == downloadToken
+                                }
+                        }
+                    )
+
+                    Toast.makeText(
+                        this@StudentProfileActivity,
+                        "Certificate downloaded successfully",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                } catch (e: CancellationException) {
+                    throw e
+
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this@StudentProfileActivity,
+                        e.message ?: "Download failed",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                } finally {
+                    savingCertificate = false
+                }
+            }
+        }
+
     private val imagePicker =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) {
@@ -56,6 +156,17 @@ class StudentProfileActivity : AppCompatActivity() {
         ActivityConfig.config(window)
 
         sessionManager = SessionManager(this)
+
+        pendingCertificateUrl =
+            savedInstanceState?.getString(
+                "pending_certificate_url"
+            )
+
+        pendingCertificateOwner =
+            savedInstanceState?.getInt(
+                "pending_certificate_owner",
+                -1
+            ) ?: -1
 
         if (!sessionManager.isLoggedIn() || token.isEmpty()) {
             openSignIn()
@@ -195,46 +306,141 @@ class StudentProfileActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderCertificates(certificates: List<StudentCertificateResponse>) {
-        val container = findViewById<LinearLayout>(R.id.certificateContainer)
+    private fun renderCertificates(
+        certificates: List<StudentCertificateResponse>
+    ) {
+        val container = findViewById<LinearLayout>(
+            R.id.certificateContainer
+        )
 
-        val emptyText = findViewById<TextView>(R.id.tvEmptyCertificates)
+        val emptyText = findViewById<TextView>(
+            R.id.tvEmptyCertificates
+        )
+
+        thumbnailJobs.forEach { it.cancel() }
+        thumbnailJobs.clear()
 
         container.removeAllViews()
 
         if (certificates.isEmpty()) {
+            container.visibility = View.GONE
             emptyText.visibility = View.VISIBLE
-
             return
         }
 
         emptyText.visibility = View.GONE
+        container.visibility = View.VISIBLE
+
+        val requestToken = token
 
         certificates.forEach { certificate ->
-            val card = TextView(this)
+            val card = LayoutInflater.from(this).inflate(
+                R.layout.item_student_certificate,
+                container,
+                false
+            )
 
-            card.layoutParams =
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)).apply {
-                    bottomMargin = dp(10)
-                }
+            val thumbnail = card.findViewById<ImageView>(
+                R.id.ivCertificateThumbnail
+            )
 
-            card.background = getDrawable(R.drawable.bg_certificate_card)
+            val placeholder = card.findViewById<TextView>(
+                R.id.tvCertificatePlaceholder
+            )
 
-            card.gravity = Gravity.CENTER_VERTICAL
+            val progress = card.findViewById<ProgressBar>(
+                R.id.progressCertificateThumbnail
+            )
 
-            card.setPadding(dp(16), 0, dp(16), 0)
+            val name = card.findViewById<TextView>(
+                R.id.tvCertificateName
+            )
 
-            card.text = "${certificate.course_name ?: "Course"} Certificate"
+            val downloadButton =
+                card.findViewById<MaterialButton>(
+                    R.id.btnDownloadCertificate
+                )
 
-            card.setTextColor(android.graphics.Color.parseColor("#0F172A"))
+            val certificateName =
+                (certificate.course_name ?: "Course") +
+                    " Certificate"
 
-            card.textSize = 14f
+            name.text = certificateName
+
+            var previewBitmap: Bitmap? = null
+
+            downloadButton.setOnClickListener {
+                downloadCertificate(
+                    certificate,
+                    certificateName
+                )
+            }
 
             card.setOnClickListener {
-                openCertificate(certificate)
+                if (token != requestToken) {
+                    return@setOnClickListener
+                }
+
+                val bitmap = previewBitmap
+
+                if (bitmap != null) {
+                    showCertificatePreview(
+                        certificateName,
+                        bitmap
+                    )
+                } else if (
+                    progress.visibility != View.VISIBLE
+                ) {
+                    renderCertificates(
+                        viewModel.certificates.value.orEmpty()
+                    )
+                }
             }
 
             container.addView(card)
+
+            val job = lifecycleScope.launch {
+                progress.visibility = View.VISIBLE
+                placeholder.visibility = View.GONE
+
+                try {
+                    val bitmap =
+                        StudentCertificatePdfHelper
+                            .generateThumbnail(
+                                applicationContext,
+                                certificate.pdf_url,
+                                requestToken
+                            )
+
+                    if (
+                        token == requestToken &&
+                        !isFinishing &&
+                        !isDestroyed
+                    ) {
+                        previewBitmap = bitmap
+
+                        thumbnail.setImageBitmap(bitmap)
+
+                        placeholder.visibility = View.GONE
+                    } else {
+                        bitmap.recycle()
+                    }
+
+                } catch (e: CancellationException) {
+                    throw e
+
+                } catch (e: Exception) {
+                    placeholder.text =
+                        "Preview unavailable. Tap to retry."
+
+                    placeholder.visibility = View.VISIBLE
+
+                } finally {
+                    progress.visibility = View.GONE
+                }
+            }
+
+            thumbnailJobs.add(job)
         }
     }
 
@@ -347,12 +553,125 @@ class StudentProfileActivity : AppCompatActivity() {
         pendingUploadType = null
     }
 
-    private fun openCertificate(certificate: StudentCertificateResponse) {
-        com.example.codelearn.util.StudentCertificatePdfHelper.open(
-            activity = this,
-            pdfUrl = certificate.pdf_url,
-            getToken = { sessionManager.getToken() }
+    private fun showCertificatePreview(
+        certificateName: String,
+        bitmap: Bitmap
+    ) {
+        val preview = ImageView(this).apply {
+            adjustViewBounds = true
+
+            scaleType = ImageView.ScaleType.FIT_CENTER
+
+            maxHeight = (
+                resources.displayMetrics.heightPixels * 0.55
+            ).toInt()
+
+            contentDescription = certificateName
+
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+
+            setImageBitmap(bitmap)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(certificateName)
+            .setView(preview)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun downloadCertificate(
+        certificate: StudentCertificateResponse,
+        certificateName: String
+    ) {
+        if (
+            savingCertificate ||
+            pendingCertificateUrl != null
+        ) {
+            Toast.makeText(
+                this,
+                "A download is already in progress",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        if (token.isBlank()) {
+            Toast.makeText(
+                this,
+                "Please sign in again",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        val pdfUrl = certificate.pdf_url
+
+        if (
+            pdfUrl !=
+            "/certificates/codelearn-certificate.pdf"
+        ) {
+            Toast.makeText(
+                this,
+                "Certificate PDF unavailable",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        val safeName = certificateName
+            .replace(
+                Regex("[^A-Za-z0-9._ -]"),
+                "_"
+            )
+            .trim()
+            .take(100)
+
+        pendingCertificateUrl = pdfUrl
+
+        pendingCertificateOwner =
+            sessionManager.getUserId()
+
+        try {
+            certificateSavePicker.launch(
+                safeName + ".pdf"
+            )
+        } catch (e: Exception) {
+            pendingCertificateUrl = null
+            pendingCertificateOwner = -1
+
+            Toast.makeText(
+                this,
+                "Cannot open file picker",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    override fun onSaveInstanceState(
+        outState: Bundle
+    ) {
+        outState.putString(
+            "pending_certificate_url",
+            pendingCertificateUrl
         )
+
+        outState.putInt(
+            "pending_certificate_owner",
+            pendingCertificateOwner
+        )
+
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        thumbnailJobs.forEach { it.cancel() }
+        thumbnailJobs.clear()
+
+        super.onDestroy()
     }
 
     private fun buildUrl(path: String): String {

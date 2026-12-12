@@ -72,6 +72,39 @@ class StudentChatActivity : AppCompatActivity() {
         )
 
         chatUiHelper.setup()
+
+        viewModel.currentPeriod.observe(this) { period ->
+            val banner = findViewById<View>(
+                R.id.projectBanner
+            )
+
+            if (period == null) {
+                banner.visibility = View.GONE
+                return@observe
+            }
+
+            val range = if (
+                period.include_final_project == 1
+            ) {
+                "Session " + period.from_session +
+                    " to Final project"
+            } else {
+                "Sessions " + period.from_session +
+                    "-" + period.to_session
+            }
+
+            findViewById<TextView>(
+                R.id.tvMentoringInfo
+            ).text = period.course_name + " - " + range
+
+            banner.visibility = if (
+                period.include_final_project == 1
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        }
     }
 
     override fun onStart() {
@@ -167,7 +200,10 @@ class StudentChatActivity : AppCompatActivity() {
         findViewById<View>(
             R.id.projectBanner
         ).setOnClickListener {
-            if (includeFinalProject == 1 && courseId != -1) {
+            val period = viewModel.currentPeriod.value
+                ?: return@setOnClickListener
+
+            if (period.include_final_project == 1) {
                 val intent = Intent(
                     this,
                     CaseStudyActivity::class.java
@@ -175,7 +211,7 @@ class StudentChatActivity : AppCompatActivity() {
 
                 intent.putExtra(
                     "COURSE_ID",
-                    courseId
+                    period.course_id
                 )
 
                 startActivity(intent)

@@ -70,11 +70,22 @@ data class MentorListItem(
     val request_block_reason: String? = null
 )
 
+data class MentoringSessionEligibility(
+    val total_sessions: Int,
+    val existing_sessions: List<Int>,
+    val passed_sessions: List<Int>,
+    val available_sessions: List<Int>,
+    val all_sessions_passed: Boolean,
+    val final_project_approved: Boolean,
+    val can_request_final_project_only: Boolean
+)
+
 data class MentorSpecializationItem(
     val course_id: Int,
     val course_name: String,
     val can_request: Boolean? = null,
-    val request_block_reason: String? = null
+    val request_block_reason: String? = null,
+    val session_eligibility: MentoringSessionEligibility? = null
 )
 
 data class CreateMentoringRequest(

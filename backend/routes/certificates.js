@@ -31,19 +31,22 @@ async function findCertificate(review) {
   const [rows] = await db.query(
     `
     SELECT
-      id,
-      student_id,
-      mentor_id,
-      course_id,
-      review_id,
-      certificate_id,
-      pdf_url,
-      claimed_at
-    FROM student_certificates
-    WHERE review_id = ?
-      AND student_id = ?
-      AND mentor_id = ?
-      AND course_id = ?
+      sc.id,
+      sc.student_id,
+      sc.mentor_id,
+      sc.course_id,
+      c.name AS course_name,
+      sc.review_id,
+      sc.certificate_id,
+      sc.pdf_url,
+      sc.claimed_at
+    FROM student_certificates sc
+    JOIN courses c
+      ON c.id = sc.course_id
+    WHERE sc.review_id = ?
+      AND sc.student_id = ?
+      AND sc.mentor_id = ?
+      AND sc.course_id = ?
     LIMIT 1
     `,
     [
@@ -202,8 +205,11 @@ router.get(
         `
         SELECT
           sc.id,
+          sc.student_id,
+          sc.mentor_id,
           sc.course_id,
           c.name AS course_name,
+          sc.review_id,
           sc.certificate_id,
           sc.pdf_url,
           sc.claimed_at

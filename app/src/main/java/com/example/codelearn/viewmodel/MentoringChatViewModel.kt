@@ -8,9 +8,11 @@ import com.example.codelearn.data.remote.ChatSocketManager
 import com.example.codelearn.data.repository.ChatRepository
 import com.example.codelearn.data.repository.MentoringRepository
 import com.example.codelearn.model.ChatMessage
+import com.example.codelearn.model.ChatMentoringPeriod
 import com.example.codelearn.model.MentoringStatusResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.URI
 import android.content.Context
@@ -32,8 +34,18 @@ class MentoringChatViewModel : ViewModel() {
     private var connectionVersion = 0
     private var conversationVersion = 0
     private var historyJob: Job? = null
+    private var refreshJob: Job? = null
+
+    private val _currentPeriod =
+        MutableLiveData<ChatMentoringPeriod?>()
+
+    val currentPeriod: LiveData<ChatMentoringPeriod?> =
+        _currentPeriod
 
     private val messageMap = linkedMapOf<Int, ChatMessage>()
+
+    private var mentoringPeriods =
+        emptyList<ChatMentoringPeriod>()
 
     private val _status = MutableLiveData<MentoringStatusResponse>()
     val status: LiveData<MentoringStatusResponse> = _status
@@ -70,6 +82,7 @@ class MentoringChatViewModel : ViewModel() {
         ) {
             conversationVersion++
             messageMap.clear()
+            mentoringPeriods = emptyList()
 
             _messages.value = emptyList()
             _canChat.value = null
@@ -80,6 +93,7 @@ class MentoringChatViewModel : ViewModel() {
         currentToken = token
         currentMentoringId = mentoringId
 
+        _currentPeriod.value = null
         _canChat.value = null
 
         val version = connectionVersion
@@ -92,7 +106,16 @@ class MentoringChatViewModel : ViewModel() {
             onMessageReceived = { incomingMessage ->
                 viewModelScope.launch {
                     if (version == connectionVersion) {
-                        mergeMessages(listOf(incomingMessage))
+                        val knownPeriod =
+                            mentoringPeriods.any {
+                                it.id == incomingMessage.mentoring_id
+                            }
+
+                        if (knownPeriod) {
+                            mergeMessages(listOf(incomingMessage))
+                        } else {
+                            loadMessages()
+                        }
                     }
                 }
             },
@@ -111,9 +134,23 @@ class MentoringChatViewModel : ViewModel() {
                 }
             }
         )
+
+        refreshJob = viewModelScope.launch {
+            while (true) {
+                delay(15000L)
+
+                if (version != connectionVersion) {
+                    break
+                }
+
+                if (historyJob?.isActive != true) {
+                    loadMessages(silent = true)
+                }
+            }
+        }
     }
 
-    fun loadMessages() {
+    fun loadMessages(silent: Boolean = false) {
         val token = currentToken
         val mentoringId = currentMentoringId
         val version = conversationVersion
@@ -141,10 +178,24 @@ class MentoringChatViewModel : ViewModel() {
                     val body = response.body()
 
                     if (body != null) {
-                        _canChat.value = body.can_chat
+                        mentoringPeriods =
+                            body.periods.orEmpty()
+
+                        val current = body.current_period
+
+                        _currentPeriod.value = current
+
+                        _canChat.value =
+                            current != null &&
+                            current.can_chat == 1
+
                         mergeMessages(body.messages)
                     } else {
-                        _message.value = "Chat history is unavailable"
+                        _canChat.value = null
+
+                        if (!silent) {
+                            _message.value = "Chat history is unavailable"
+                        }
                     }
                 } else {
                     if (
@@ -154,16 +205,26 @@ class MentoringChatViewModel : ViewModel() {
                     ) {
                         _canChat.value = null
                         messageMap.clear()
+                        mentoringPeriods = emptyList()
+                        _currentPeriod.value = null
                         _messages.value = emptyList()
                     }
 
-                    _message.value = "Failed to load chat history"
+                    _canChat.value = null
+
+                    if (!silent) {
+                        _message.value = "Failed to load chat history"
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _message.value =
-                    e.message ?: "Failed to load chat history"
+                _canChat.value = null
+
+                if (!silent) {
+                    _message.value =
+                        e.message ?: "Failed to load chat history"
+                }
             } finally {
                 if (version == conversationVersion) {
                     _isLoading.value = false
@@ -194,7 +255,7 @@ class MentoringChatViewModel : ViewModel() {
         }
 
         val token = currentToken
-        val mentoringId = currentMentoringId
+        val mentoringId = _currentPeriod.value?.id ?: -1
         val version = conversationVersion
 
         if (token.isBlank() || mentoringId <= 0) {
@@ -287,7 +348,7 @@ class MentoringChatViewModel : ViewModel() {
         }
 
         val token = currentToken
-        val mentoringId = currentMentoringId
+        val mentoringId = _currentPeriod.value?.id ?: -1
         val version = conversationVersion
         val appContext = context.applicationContext
 
@@ -314,8 +375,12 @@ class MentoringChatViewModel : ViewModel() {
                     return@launch
                 }
 
-                if (_canChat.value != true) {
-                    _message.value = "Chat is not available"
+                if (
+                    _canChat.value != true ||
+                    _currentPeriod.value?.id != mentoringId
+                ) {
+                    _message.value =
+                        "Mentoring changed. Please select the attachment again."
                     return@launch
                 }
 
@@ -407,14 +472,88 @@ class MentoringChatViewModel : ViewModel() {
     }
 
     private fun mergeMessages(incoming: List<ChatMessage>) {
+        val allowedIds = mentoringPeriods
+            .map { it.id }
+            .toSet() + currentMentoringId
+
         incoming.forEach { chatMessage ->
-            if (chatMessage.mentoring_id == currentMentoringId) {
+            if (
+                chatMessage.id > 0 &&
+                chatMessage.mentoring_id in allowedIds
+            ) {
                 messageMap[chatMessage.id] = chatMessage
             }
         }
 
-        _messages.value = messageMap.values.sortedWith(
+        publishConversation()
+    }
+
+    private fun publishConversation() {
+        val timeline = mutableListOf<ChatMessage>()
+
+        timeline.addAll(messageMap.values)
+
+        var systemId = -1
+
+        mentoringPeriods.forEach { period ->
+            val range = if (
+                period.include_final_project == 1
+            ) {
+                "Session " + period.from_session +
+                    " to Final project"
+            } else {
+                "Sessions " + period.from_session +
+                    "-" + period.to_session
+            }
+
+            timeline.add(
+                ChatMessage(
+                    id = systemId--,
+                    mentoring_id = period.id,
+                    sender_id = 0,
+                    sender_name = "CodeLearn",
+                    message_type = "system_start",
+                    message_text = "Mentoring started - " +
+                        period.course_name + " - " + range,
+                    media_url = null,
+                    sent_at = period.start_at
+                )
+            )
+
+            if (
+                period.status == "completed" ||
+                period.status == "expired"
+            ) {
+                val endTime = period.ended_at
+
+                if (!endTime.isNullOrBlank()) {
+                    timeline.add(
+                        ChatMessage(
+                            id = systemId--,
+                            mentoring_id = period.id,
+                            sender_id = 0,
+                            sender_name = "CodeLearn",
+                            message_type = "system_end",
+                            message_text = period.course_name +
+                                " mentoring " + period.status,
+                            media_url = null,
+                            sent_at = endTime
+                        )
+                    )
+                }
+            }
+        }
+
+        _messages.value = timeline.sortedWith(
             compareBy<ChatMessage> { it.sent_at }
+                .thenBy { it.mentoring_id }
+                .thenBy {
+                    when (it.message_type) {
+                        "system_start" -> 0
+                        "system_end" -> 2
+                        else -> 1
+                    }
+                }
                 .thenBy { it.id }
         )
     }
@@ -467,6 +606,11 @@ class MentoringChatViewModel : ViewModel() {
 
     fun stopChat() {
         connectionVersion++
+
+        refreshJob?.cancel()
+        refreshJob = null
+
+        _canChat.value = null
 
         historyJob?.cancel()
         historyJob = null

@@ -82,7 +82,19 @@ class StudentMentorActivity : AppCompatActivity() {
 
     private fun setupObservers() {
         viewModel.mentorings.observe(this) { mentorings ->
-            renderMentorings(mentorings)
+            val conversations = mentorings
+                .sortedWith(
+                    compareByDescending<StudentMentoringItem> {
+                        it.status == "active"
+                    }.thenByDescending {
+                        it.start_at.orEmpty()
+                    }.thenByDescending {
+                        it.mentoring_id
+                    }
+                )
+                .distinctBy { it.mentor_id }
+
+            renderMentorings(conversations)
         }
 
         viewModel.message.observe(this) { message ->

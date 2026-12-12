@@ -214,9 +214,62 @@ class ChatUiHelper(
         }
     }
 
+    private fun createSystemMessage(
+        message: ChatMessage
+    ): View {
+        val started =
+            message.message_type == "system_start"
+
+        return TextView(activity).apply {
+            text = message.message_text.orEmpty()
+            textSize = 12f
+            gravity = Gravity.CENTER
+
+            setTypeface(null, Typeface.BOLD)
+
+            setTextColor(
+                Color.parseColor(
+                    if (started) "#2F6FED"
+                    else "#64748B"
+                )
+            )
+
+            background = GradientDrawable().apply {
+                setColor(
+                    Color.parseColor(
+                        if (started) "#E3ECFD"
+                        else "#E9EDF2"
+                    )
+                )
+
+                cornerRadius = dp(12).toFloat()
+            }
+
+            setPadding(
+                dp(12), dp(8), dp(12), dp(8)
+            )
+
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(12)
+                bottomMargin = dp(12)
+            }
+        }
+    }
+
     private fun createMessageBubble(
         message: ChatMessage
     ): View {
+        if (
+            message.message_type == "system_start" ||
+            message.message_type == "system_end"
+        ) {
+            return createSystemMessage(message)
+        }
+
         val isOwnMessage =
             message.sender_id == currentUserId
 

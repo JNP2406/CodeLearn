@@ -141,16 +141,57 @@ router.get("/:mentoringId", authMiddleware, async (req, res) => {
                 m.sent_at
             FROM messages m
             JOIN users u ON u.id = m.sender_id
-            WHERE m.mentoring_id = ?
+            JOIN mentorings history
+                ON history.id = m.mentoring_id
+            WHERE history.student_id = ?
+              AND history.mentor_id = ?
             ORDER BY m.sent_at ASC, m.id ASC
             `,
-      [mentoringId],
+      [mentoring.student_id, mentoring.mentor_id],
     );
+
+    const [periods] = await db.query(
+      `
+      SELECT
+        mt.id,
+        mt.course_id,
+        c.name AS course_name,
+        mt.from_session,
+        COALESCE(
+          mt.to_session,
+          mt.from_session
+        ) AS to_session,
+        mt.include_final_project,
+        mt.start_at,
+        mt.deadline_at,
+        mt.ended_at,
+        mt.status,
+        CASE
+          WHEN mt.status = 'active'
+            AND mt.deadline_at >= NOW()
+          THEN 1
+          ELSE 0
+        END AS can_chat
+      FROM mentorings mt
+      JOIN courses c ON c.id = mt.course_id
+      WHERE mt.student_id = ?
+        AND mt.mentor_id = ?
+      ORDER BY mt.start_at ASC, mt.id ASC
+      `,
+      [mentoring.student_id, mentoring.mentor_id],
+    );
+
+    const currentPeriod =
+      [...periods].reverse().find(
+        period => Number(period.can_chat) === 1
+      ) || periods.at(-1) || null;
 
     return res.status(200).json({
       mentoring,
       can_chat: Boolean(mentoring.can_chat),
       messages,
+      periods,
+      current_period: currentPeriod,
     });
   } catch (error) {
     console.error("Load messages error:", error);
@@ -295,7 +336,7 @@ router.post("/:mentoringId", authMiddleware, async (req, res) => {
     const io = req.app.get("io");
 
     if (io && savedMessage) {
-      io.to(`mentoring:${mentoringId}`).emit(
+      io.to(`mentoring:${mentoringId}`).to(`conversation:${mentoring.student_id}:${mentoring.mentor_id}`).emit(
         "new_message",
         savedMessage,
       );
@@ -428,7 +469,7 @@ router.post(
       const io = req.app.get("io");
 
       if (io) {
-        io.to(`mentoring:${mentoringId}`).emit(
+        io.to(`mentoring:${mentoringId}`).to(`conversation:${mentoring.student_id}:${mentoring.mentor_id}`).emit(
           "new_message",
           savedMessage,
         );

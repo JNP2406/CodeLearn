@@ -10,6 +10,11 @@ const {
   applyMentoringEligibility,
 } = require("../utils/mentoringEligibility");
 
+const {
+  getMentoringSessionEligibility,
+  validateMentoringSessionRange,
+} = require("../utils/mentoringSessionEligibility");
+
 const router = express.Router();
 
 function parsePositiveInteger(value) {
@@ -168,8 +173,50 @@ router.get("/student/mentors", authMiddleware, async (req, res) => {
       eligibility,
     );
 
+    const courseIds = [
+      ...new Set(
+        eligibleMentors.flatMap(mentor =>
+          mentor.specializations.map(
+            course => course.course_id
+          )
+        )
+      )
+    ];
+
+    const sessionEligibility = new Map();
+
+    for (const courseId of courseIds) {
+      const metadata =
+        await getMentoringSessionEligibility(
+          db,
+          studentId,
+          courseId,
+        );
+
+      sessionEligibility.set(
+        courseId,
+        metadata
+      );
+    }
+
+    const enrichedMentors = eligibleMentors.map(
+      mentor => ({
+        ...mentor,
+
+        specializations:
+          mentor.specializations.map(course => ({
+            ...course,
+
+            session_eligibility:
+              sessionEligibility.get(
+                course.course_id
+              ) || null,
+          })),
+      })
+    );
+
     return res.status(200).json({
-      mentors: eligibleMentors,
+      mentors: enrichedMentors,
     });
   } catch (error) {
     console.error(error);
@@ -382,6 +429,27 @@ router.post("/student/requests", authMiddleware, async (req, res) => {
       });
     }
 
+    const sessionEligibility =
+      await getMentoringSessionEligibility(
+        connection,
+        studentId,
+        courseId,
+      );
+
+    const sessionValidation =
+      validateMentoringSessionRange(
+        sessionEligibility,
+        fromSession,
+        toSession,
+        includeFinalProject,
+      );
+
+    if (sessionValidation.error) {
+      return res.status(400).json({
+        message: sessionValidation.error,
+      });
+    }
+
     const [result] = await connection.query(
       `
         INSERT INTO mentoring_requests
@@ -503,7 +571,10 @@ router.get("/student/dashboard", authMiddleware, async (req, res) => {
         LEFT JOIN messages lm ON lm.id = (
           SELECT msg.id
           FROM messages msg
-          WHERE msg.mentoring_id = m.id
+          JOIN mentorings history
+            ON history.id = msg.mentoring_id
+          WHERE history.student_id = m.student_id
+            AND history.mentor_id = m.mentor_id
           ORDER BY msg.sent_at DESC, msg.id DESC
           LIMIT 1
         )
@@ -570,7 +641,10 @@ router.get("/mentor/dashboard", authMiddleware, async (req, res) => {
         LEFT JOIN messages lm ON lm.id = (
           SELECT msg.id
           FROM messages msg
-          WHERE msg.mentoring_id = m.id
+          JOIN mentorings history
+            ON history.id = msg.mentoring_id
+          WHERE history.student_id = m.student_id
+            AND history.mentor_id = m.mentor_id
           ORDER BY msg.sent_at DESC, msg.id DESC
           LIMIT 1
         )
@@ -876,7 +950,35 @@ router.patch(
       const toSession =
         request.to_session ?? request.from_session;
 
-      const sessionCount = toSession - fromSession + 1;
+      const sessionEligibility =
+        await getMentoringSessionEligibility(
+          connection,
+          request.student_id,
+          request.course_id,
+        );
+
+      const sessionValidation =
+        validateMentoringSessionRange(
+          sessionEligibility,
+          Number(fromSession),
+          Number(toSession),
+          Number(request.include_final_project ?? 0),
+        );
+
+      if (sessionValidation.error) {
+        await connection.rollback();
+
+        return res.status(409).json({
+          message:
+            sessionValidation.error +
+            ". Please decline this request and ask the student to submit a new one.",
+        });
+      }
+
+      const sessionCount =
+        sessionValidation.finalProjectOnly
+          ? 0
+          : toSession - fromSession + 1;
 
       let mentoringDays =
         sessionCount * constants.DAYS_PER_SESSION;

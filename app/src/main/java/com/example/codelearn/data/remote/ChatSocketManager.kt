@@ -85,9 +85,7 @@ class ChatSocketManager {
                                 ChatMessage::class.java
                             )
 
-                            if (message.mentoring_id == mentoringId) {
-                                onMessageReceived(message)
-                            }
+                            onMessageReceived(message)
                         } catch (e: Exception) {
                             onError("Failed to read incoming message")
                         }
@@ -134,6 +132,7 @@ class ChatSocketManager {
 
         val payload = JSONObject().apply {
             put("mentoring_id", mentoringId)
+            put("continuous", true)
         }
 
         client.emit(

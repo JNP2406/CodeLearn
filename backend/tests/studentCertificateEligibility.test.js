@@ -1,4 +1,4 @@
-﻿const assert = require("node:assert/strict");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createRequire } = require("node:module");
@@ -23,6 +23,7 @@ async function run() {
   }
 
   const tables = [
+    "courses",
     "student_certificates",
     "case_study_reviews",
     "mentorings",
@@ -42,6 +43,19 @@ async function run() {
     for (const table of tables) {
       original[table] = await snapshot(table);
     }
+
+    await query(`
+      CREATE TEMPORARY TABLE courses (
+        id INT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL
+      )
+    `);
+
+    await query(`
+      INSERT INTO courses VALUES
+        (1, 'Python'),
+        (2, 'C')
+    `);
 
     await query(`
       CREATE TEMPORARY TABLE mentorings (
@@ -268,6 +282,7 @@ async function run() {
     assert.equal(certificate.student_id, 3);
     assert.equal(certificate.mentor_id, 2);
     assert.equal(certificate.course_id, 2);
+    assert.equal(certificate.course_name, "C");
     assert.equal(certificate.review_id, 101);
     assert.ok(certificate.certificate_id);
     assert.ok(certificate.claimed_at);
@@ -349,7 +364,10 @@ async function run() {
     assert.equal(concurrentRows.length, 1);
 
     assert.deepEqual(
-      concurrentRows[0],
+      {
+        ...concurrentRows[0],
+        course_name: "Python"
+      },
       concurrentCertificate
     );
 

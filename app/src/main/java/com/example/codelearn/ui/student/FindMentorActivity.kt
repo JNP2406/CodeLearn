@@ -9,6 +9,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -522,6 +523,80 @@ class FindMentorActivity : AppCompatActivity() {
         return card
     }
 
+    private class SessionSpinnerAdapter(
+        context: android.content.Context,
+        labels: List<String>,
+        private val enabledPositions: Set<Int>
+    ) : ArrayAdapter<String>(
+        context,
+        android.R.layout.simple_spinner_item,
+        labels
+    ) {
+
+        init {
+            setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item
+            )
+        }
+
+        override fun areAllItemsEnabled(): Boolean {
+            return false
+        }
+
+        override fun isEnabled(position: Int): Boolean {
+            return position in enabledPositions
+        }
+
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup
+        ): View {
+            val view = super.getView(
+                position,
+                convertView,
+                parent
+            )
+
+            applySessionColor(view, position)
+
+            return view
+        }
+
+        override fun getDropDownView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup
+        ): View {
+            val view = super.getDropDownView(
+                position,
+                convertView,
+                parent
+            )
+
+            applySessionColor(view, position)
+
+            return view
+        }
+
+        private fun applySessionColor(
+            view: View,
+            position: Int
+        ) {
+            if (view is TextView) {
+                view.setTextColor(
+                    Color.parseColor(
+                        if (isEnabled(position)) {
+                            "#0F172A"
+                        } else {
+                            "#94A3B8"
+                        }
+                    )
+                )
+            }
+        }
+    }
+
     private fun showRequestDialog(
         selectedMentor: MentorListItem
     ) {
@@ -622,31 +697,188 @@ class FindMentorActivity : AppCompatActivity() {
             }
         }
 
+        val sendButton = view.findViewById<TextView>(
+            R.id.btnSend
+        )
+
+        var configuredCourseId = -1
+
+        fun updateSendButton(
+            enabled: Boolean,
+            label: String = "Send request"
+        ) {
+            sendButton.isEnabled = enabled
+            sendButton.text = label
+
+            sendButton.setBackgroundColor(
+                Color.parseColor(
+                    if (enabled) "#2F6FED"
+                    else "#E2E8F0"
+                )
+            )
+
+            sendButton.setTextColor(
+                Color.parseColor(
+                    if (enabled) "#FFFFFF"
+                    else "#64748B"
+                )
+            )
+        }
+
         fun updateSessionSpinners(courseId: Int) {
-            val course = allCourses.find {
-                it.id == courseId
+            configuredCourseId = courseId
+
+            val eligibility = courses.find {
+                it.course_id == courseId
+            }?.session_eligibility
+
+            finalProject.isChecked = false
+            finalProject.isEnabled = false
+            finalProject.text = "Include Final Project"
+
+            fromSpinner.isEnabled = false
+            toSpinner.isEnabled = false
+
+            if (
+                eligibility == null ||
+                eligibility.total_sessions <= 0
+            ) {
+                val labels = listOf(
+                    "Session data unavailable"
+                )
+
+                fromSpinner.adapter =
+                    SessionSpinnerAdapter(
+                        this@FindMentorActivity,
+                        labels,
+                        emptySet()
+                    )
+
+                toSpinner.adapter =
+                    SessionSpinnerAdapter(
+                        this@FindMentorActivity,
+                        labels,
+                        emptySet()
+                    )
+
+                updateSendButton(false, "Unavailable")
+
+                return
             }
 
-            val sessionCount =
-                course?.total_sessions
-                    ?.takeIf { it > 0 }
-                    ?: DEFAULT_TOTAL_SESSIONS
+            // Final project only:
+            // the last session is a backend reference,
+            // not a request to repeat a passed session.
 
-            val sessionList = (1..sessionCount).map {
-                "Session $it"
+            if (
+                eligibility.all_sessions_passed &&
+                eligibility.can_request_final_project_only
+            ) {
+                val labels = listOf(
+                    "Final Project Only"
+                )
+
+                fromSpinner.adapter =
+                    SessionSpinnerAdapter(
+                        this@FindMentorActivity,
+                        labels,
+                        setOf(0)
+                    )
+
+                toSpinner.adapter =
+                    SessionSpinnerAdapter(
+                        this@FindMentorActivity,
+                        labels,
+                        setOf(0)
+                    )
+
+                fromSpinner.setSelection(0)
+                toSpinner.setSelection(0)
+
+                finalProject.isChecked = true
+                finalProject.isEnabled = false
+                finalProject.text = "Final Project Only"
+
+                updateSendButton(true)
+
+                return
             }
 
-            fromSpinner.adapter = ArrayAdapter(
-                this@FindMentorActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                sessionList
-            )
+            val passed =
+                eligibility.passed_sessions.toSet()
 
-            toSpinner.adapter = ArrayAdapter(
-                this@FindMentorActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                sessionList
-            )
+            val available =
+                eligibility.available_sessions.toSet()
+
+            val existing =
+                eligibility.existing_sessions.toSet()
+
+            val labels = (
+                1..eligibility.total_sessions
+            ).map { number ->
+                when {
+                    number in passed ->
+                        "Session " + number + " (Passed)"
+
+                    number !in existing ||
+                        number !in available ->
+                        "Session " + number + " (Unavailable)"
+
+                    else ->
+                        "Session " + number
+                }
+            }
+
+            val enabledPositions = available
+                .filter {
+                    it in 1..eligibility.total_sessions &&
+                        it !in passed &&
+                        it in existing
+                }
+                .map { it - 1 }
+                .toSet()
+
+            fromSpinner.adapter =
+                SessionSpinnerAdapter(
+                    this@FindMentorActivity,
+                    labels,
+                    enabledPositions
+                )
+
+            toSpinner.adapter =
+                SessionSpinnerAdapter(
+                    this@FindMentorActivity,
+                    labels,
+                    enabledPositions
+                )
+
+            val firstAvailable =
+                enabledPositions.minOrNull()
+
+            if (firstAvailable == null) {
+                finalProject.text = if (
+                    eligibility.final_project_approved
+                ) {
+                    "Final project already approved"
+                } else {
+                    "No available sessions"
+                }
+
+                updateSendButton(false, "Completed")
+
+                return
+            }
+
+            fromSpinner.setSelection(firstAvailable)
+            toSpinner.setSelection(firstAvailable)
+
+            fromSpinner.isEnabled = true
+            toSpinner.isEnabled = true
+
+            finalProject.isEnabled =
+                !eligibility.final_project_approved
+
+            updateSendButton(true)
         }
 
         val selectedIndex =
@@ -711,11 +943,37 @@ class FindMentorActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            val fromSession =
-                fromSpinner.selectedItemPosition + 1
+            val eligibility =
+                selectedCourse.session_eligibility
 
-            val toSession =
+            if (
+                eligibility == null ||
+                configuredCourseId != selectedCourse.course_id
+            ) {
+                Toast.makeText(
+                    this,
+                    "Session availability is unavailable",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                return@setOnClickListener
+            }
+
+            val finalProjectOnly =
+                eligibility.all_sessions_passed &&
+                eligibility.can_request_final_project_only
+
+            val fromSession = if (finalProjectOnly) {
+                eligibility.total_sessions
+            } else {
+                fromSpinner.selectedItemPosition + 1
+            }
+
+            val toSession = if (finalProjectOnly) {
+                eligibility.total_sessions
+            } else {
                 toSpinner.selectedItemPosition + 1
+            }
 
             if (
                 fromSession <= 0 ||
@@ -765,6 +1023,53 @@ class FindMentorActivity : AppCompatActivity() {
                 ).show()
 
                 dialog.dismiss()
+
+                return@setOnClickListener
+            }
+
+            val latestEligibility =
+                latestCourse.session_eligibility
+
+            if (latestEligibility == null) {
+                Toast.makeText(
+                    this,
+                    "Please refresh session availability",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                dialog.dismiss()
+
+                return@setOnClickListener
+            }
+
+            val eligibleRange = if (finalProjectOnly) {
+                latestEligibility.all_sessions_passed &&
+                    latestEligibility.can_request_final_project_only &&
+                    fromSession == latestEligibility.total_sessions &&
+                    toSession == latestEligibility.total_sessions &&
+                    finalProject.isChecked
+            } else {
+                val available =
+                    latestEligibility.available_sessions.toSet()
+
+                fromSession >= 1 &&
+                    toSession >= fromSession &&
+                    toSession <= latestEligibility.total_sessions &&
+                    (fromSession..toSession).all {
+                        it in available
+                    } &&
+                    (
+                        !finalProject.isChecked ||
+                        !latestEligibility.final_project_approved
+                    )
+            }
+
+            if (!eligibleRange) {
+                Toast.makeText(
+                    this,
+                    "Please select an eligible unfinished session range",
+                    Toast.LENGTH_LONG
+                ).show()
 
                 return@setOnClickListener
             }

@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Nov 16, 2026 at 05:03 AM
+-- Generation Time: Dec 12, 2026 at 11:13 AM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -236,13 +236,6 @@ CREATE TABLE `mentorings` (
   `status` enum('active','completed','expired') DEFAULT 'active'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `mentorings`
---
-
-INSERT INTO `mentorings` (`id`, `request_id`, `student_id`, `mentor_id`, `course_id`, `from_session`, `to_session`, `include_final_project`, `start_at`, `deadline_at`, `ended_at`, `status`) VALUES
-(1, 2, 1, 2, 2, 1, 3, 0, '2026-11-15 19:57:29', '2026-12-06 19:57:29', NULL, 'active');
-
 -- --------------------------------------------------------
 
 --
@@ -260,14 +253,6 @@ CREATE TABLE `mentoring_requests` (
   `status` enum('pending','accepted','declined') DEFAULT 'pending',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `mentoring_requests`
---
-
-INSERT INTO `mentoring_requests` (`id`, `student_id`, `mentor_id`, `course_id`, `from_session`, `to_session`, `include_final_project`, `status`, `created_at`) VALUES
-(1, 1, 2, 2, 1, 3, 0, 'declined', '2026-11-15 12:52:41'),
-(2, 1, 2, 2, 1, 3, 0, 'accepted', '2026-11-15 12:56:55');
 
 -- --------------------------------------------------------
 
@@ -294,16 +279,6 @@ CREATE TABLE `mentor_specializations` (
   `mentor_id` int(11) NOT NULL,
   `course_id` int(11) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `mentor_specializations`
---
-
-INSERT INTO `mentor_specializations` (`id`, `mentor_id`, `course_id`) VALUES
-(4, 2, 1),
-(5, 2, 2),
-(6, 2, 3),
-(7, 2, 5);
 
 -- --------------------------------------------------------
 
@@ -334,7 +309,8 @@ CREATE TABLE `notifications` (
   `title` varchar(150) NOT NULL,
   `message` text NOT NULL,
   `is_read` tinyint(1) DEFAULT 0,
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `event_key` varchar(191) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
@@ -2212,14 +2188,6 @@ CREATE TABLE `session_progress` (
   `quiz_score` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `session_progress`
---
-
-INSERT INTO `session_progress` (`id`, `student_id`, `session_id`, `started_at`, `deadline_at`, `completed_at`, `status`, `quiz_score`) VALUES
-(1, 1, 1, '2026-11-15 10:46:09', '2026-11-22 10:46:09', '2026-11-16 18:00:00', 'passed', 100),
-(2, 1, 2, '2026-11-15 12:11:02', '2026-11-22 12:11:02', NULL, 'active', NULL);
-
 -- --------------------------------------------------------
 
 --
@@ -2251,13 +2219,6 @@ CREATE TABLE `student_course_progress` (
   `started_at` datetime DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `student_course_progress`
---
-
-INSERT INTO `student_course_progress` (`id`, `student_id`, `course_id`, `current_session`, `started_at`) VALUES
-(1, 1, 1, 2, '2026-11-15 10:46:09');
-
 -- --------------------------------------------------------
 
 --
@@ -2276,14 +2237,6 @@ CREATE TABLE `users` (
   `is_demo` tinyint(1) DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `users`
---
-
-INSERT INTO `users` (`id`, `email`, `password_hash`, `role`, `name`, `campus`, `profile_image`, `cover_image`, `is_demo`, `created_at`) VALUES
-(1, 'studentdemo@codelearn.com', '$2b$10$Lyg5vPHo3h1erWECAcEfVuoWfS5K58WnECl/y9sFCcq6BDadjRhO6', 'student', 'Student Demo', 'BINUS University', '/uploads/profiles/profile-images/1-1794737569099.jpg', '/uploads/profiles/cover-images/1-1794738252562.jpg', 1, '2026-11-14 08:12:26'),
-(2, 'mentordemo@codelearn.com', '$2b$10$.BA9pOBkLKJmXHUayq3EnuZLhrQZ1QkoMWDv2iLu36LUrUZY2KwfS', 'mentor', 'Mentor Demo', 'BINUS Alam Sutera', '/uploads/profiles/profile-images/2-1794744056013.jpg', NULL, 0, '2026-11-15 11:55:05');
 
 --
 -- Indexes for dumped tables
@@ -2364,7 +2317,7 @@ ALTER TABLE `messages`
 --
 ALTER TABLE `notifications`
   ADD PRIMARY KEY (`id`),
-  ADD KEY `user_id` (`user_id`);
+  ADD UNIQUE KEY `uq_notifications_user_event` (`user_id`,`event_key`);
 
 --
 -- Indexes for table `quiz_answers`
@@ -2463,13 +2416,13 @@ ALTER TABLE `materials`
 -- AUTO_INCREMENT for table `mentorings`
 --
 ALTER TABLE `mentorings`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `mentoring_requests`
 --
 ALTER TABLE `mentoring_requests`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `mentor_certificates`
@@ -2481,7 +2434,7 @@ ALTER TABLE `mentor_certificates`
 -- AUTO_INCREMENT for table `mentor_specializations`
 --
 ALTER TABLE `mentor_specializations`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `messages`
@@ -2523,7 +2476,7 @@ ALTER TABLE `sessions`
 -- AUTO_INCREMENT for table `session_progress`
 --
 ALTER TABLE `session_progress`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `student_certificates`
@@ -2535,13 +2488,13 @@ ALTER TABLE `student_certificates`
 -- AUTO_INCREMENT for table `student_course_progress`
 --
 ALTER TABLE `student_course_progress`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- Constraints for dumped tables

@@ -101,17 +101,29 @@ class MentorChatsActivity : AppCompatActivity() {
                 R.id.tvMenteeCount
             ).text = "${dashboard.active_count}/${dashboard.max_active} mentees"
 
-            renderActiveMentorings(
-                dashboard.active_mentorings
-            )
+            val active = dashboard.active_mentorings
+                .sortedByDescending { it.mentoring_id }
+                .distinctBy { it.student_id }
+
+            val activeStudents =
+                active.map { it.student_id }.toSet()
+
+            val ended = dashboard.ended_mentorings.orEmpty()
+                .filter { it.student_id !in activeStudents }
+                .sortedWith(
+                    compareByDescending<ActiveMentoring> {
+                        it.start_date.orEmpty()
+                    }.thenByDescending { it.mentoring_id }
+                )
+                .distinctBy { it.student_id }
+
+            renderActiveMentorings(active)
 
             renderPendingRequests(
                 dashboard.pending_requests
             )
 
-            renderEndedMentorings(
-                dashboard.ended_mentorings.orEmpty()
-            )
+            renderEndedMentorings(ended)
         }
 
         viewModel.message.observe(this) { message ->
